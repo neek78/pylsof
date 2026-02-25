@@ -171,3 +171,4 @@ autom4te.cache
 
 # vim
 .*.swp
+Makefile-e
