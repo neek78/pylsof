@@ -221,8 +221,8 @@ static void report_HASDCACHE(struct lsof_context *ctx, /* context */
  * report_HASKERNIDCK() -- report HASKERNIDCK state
  */
 
-static void report_HASKERNIDCK(pfx, verb) char *pfx; /* prefix (NULL if none) */
-char *verb;                                          /* verb (NULL if none) */
+static void report_HASKERNIDCK(char* pfx, char* verb) /* prefix (NULL if none) */
+                                                      /* verb (NULL if none) */
 {
     (void)fprintf(stderr, "%sernel ID check %s%s%s.\n", pfx ? pfx : "",
                   verb ? verb : "", verb ? " " : "",
@@ -240,9 +240,9 @@ char *verb;                                          /* verb (NULL if none) */
  * report_SECURITY() -- report *SECURITY states
  */
 
-static void report_SECURITY(pfx, punct) char *pfx; /* prefix (NULL if none) */
-char *punct;                                       /* short foem punctuation
-                                                    * (NULL if none) */
+static void report_SECURITY(char* pfx, char* punct) /* prefix (NULL if none) */
+                                                    /* short foem punctuation
+                                                     * (NULL if none) */
 {
     fprintf(stderr, "%s%s can list all files%s", pfx ? pfx : "",
 
@@ -264,10 +264,10 @@ char *punct;                                       /* short foem punctuation
  * report_WARNDEVACCESS() -- report WEARNDEVACCESS state
  */
 
-static void report_WARNDEVACCESS(pfx, verb,
-                                 punct) char *pfx; /* prefix (NULL if none) */
-char *verb;                                        /* verb (NULL if none) */
-char *punct;                                       /* punctuation */
+static void report_WARNDEVACCESS(char* pfx, char* verb,
+                                 char* punct)      /* prefix (NULL if none) */
+                                                   /* verb (NULL if none) */
+                                                   /* punctuation */
 {
     (void)fprintf(stderr, "%s/dev warnings %s%s%s%s", pfx ? pfx : "",
                   verb ? verb : "", verb ? " " : "",
