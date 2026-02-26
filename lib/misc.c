@@ -756,6 +756,8 @@ void enter_nm(struct lsof_context *ctx, char *m) {
     if (Lf->nm)
         (void)free((FREE_P *)Lf->nm);
     Lf->nm = mp;
+
+    printf("enter_nm %s\n", Lf->nm);
 }
 
 /*

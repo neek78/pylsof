@@ -2,8 +2,21 @@
 import faulthandler
 faulthandler.enable()
 
+import time
+import os
 import lsof
+
+f=open("compile_commands.json", mode="r")
+
+print("Mypid is ", os.getpid())
 print("module is ", lsof.__file__)
 res = lsof.list_one_process()
 
-print("RES", res)
+print("Fileno", f.fileno())
+for r in res:
+    print(r)
+
+l = f.readline()
+print("sleeping")
+time.sleep(100)
+print("done")

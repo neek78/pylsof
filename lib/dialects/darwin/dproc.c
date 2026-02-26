@@ -475,6 +475,7 @@ static void process_fds(struct lsof_context *ctx, /* context */
     /*
      * Get FD information for the process.
      */
+    printf("yep NbFds %d \n", NbFds);
     nb = proc_pidinfo(pid, PROC_PIDLISTFDS, 0, Fds, NbFds);
     if (nb <= 0) {
         if (errno == ESRCH) {
@@ -496,11 +497,13 @@ static void process_fds(struct lsof_context *ctx, /* context */
         return;
     }
     nf = (int)(nb / sizeof(struct proc_fdinfo));
+    printf("yep nb %d \n", nf);
     /*
      * Loop through the file descriptors.
      */
     for (i = 0; i < nf; i++) {
         fdp = &Fds[i];
+        printf("yep2 nb %d \n", fdp->proc_fd);
         alloc_lfile(ctx, LSOF_FD_NUMERIC, (int)fdp->proc_fd);
         /*
          * Process the file by its type.

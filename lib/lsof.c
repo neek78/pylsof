@@ -346,6 +346,7 @@ enum lsof_error lsof_gather(struct lsof_context *ctx,
             memset(p->files, 0, sizeof(struct lsof_file) * num_files);
             p->num_files = num_files;
             for (fi = 0, lf = lp->file; lf; lf = lf_next) {
+                printf("A num %d NAME %s\n",lf->fd_num, lf->nm);
                 if (is_file_sel(ctx, lp, lf)) {
                     /* Copy fields from lfile */
                     f = &p->files[fi++];
@@ -395,6 +396,7 @@ enum lsof_error lsof_gather(struct lsof_context *ctx,
 
                     /* NAME column */
                     f->name = lf->nm;
+                    printf("num %d NAME %s\n",lf->fd_num, lf->nm);
                     lf->nm = NULL;
                 }
                 lf_next = lf->next;
