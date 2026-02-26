@@ -1,10 +1,11 @@
 #!python3
-import faulthandler
-faulthandler.enable()
+#import faulthandler
+#faulthandler.enable()
 
 import time
 import os
 import lsof
+import IPython
 
 f=open("compile_commands.json", mode="r")
 
@@ -20,3 +21,5 @@ l = f.readline()
 #print("sleeping")
 #time.sleep(10000)
 print("done")
+
+IPython.embed()

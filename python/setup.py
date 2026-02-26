@@ -5,6 +5,7 @@ lsof = Extension(
     sources=["py_lsof.c"],
     library_dirs=['../lib'],
     libraries=["lsof"],
+    extra_compile_args=['-g'],
     extra_objects=[
         '../ddev.o','../dfile.o','../dmnt.o', '../dprint.o', '../dproc.o', 
         '../dsock.o', '../dstore.o', '../arg.o', '../print.o', '../ptti.o', 
