@@ -1,8 +1,8 @@
 from distutils.core import setup, Extension
 
-pylsof = Extension(
-    "pylsof",
-    sources=["pylsof.c"],
+lsof = Extension(
+    "lsof",
+    sources=["py_lsof.c"],
     library_dirs=['../lib'],
     libraries=["lsof"],
     extra_objects=[
@@ -14,7 +14,7 @@ pylsof = Extension(
 
 description = "python bindings for lsof - LiSt Open Files."
 setup(
-        name="pylsof", version="1.0", description=description,
-        ext_modules=[pylsof],
+        name="lsof", version="1.0", description=description,
+        ext_modules=[lsof],
 )
 
