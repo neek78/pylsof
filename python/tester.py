@@ -4,6 +4,6 @@ faulthandler.enable()
 
 import lsof
 print("module is ", lsof.__file__)
-ctx = lsof.context()
+res = lsof.list_one_process()
 
-print("CTX", ctx)
+print("RES", res)
