@@ -5,14 +5,21 @@
 
 #include "../include/lsof.h"
 
+struct context {
+    struct lsof_context* ctx;
+};
+
 static PyObject* context(PyObject *self, PyObject *args) {
     struct lsof_context* ctx = lsof_new();
-    if (ctx == nullptr) {
-        // raise
+    if (ctx == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to allocate a context");
+        return NULL;
     }
 
-    Py_INCREF(Py_None);
-    return Py_None;
+    PyObject *ret = Py_BuildValue("O", ctx);
+    printf("ret 0x%p\n", ret);
+    Py_INCREF(ret);
+    return ret;
 }
 
 static PyMethodDef lsof_methods[] = {
