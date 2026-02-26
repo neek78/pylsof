@@ -17,6 +17,6 @@ for r in res:
     print(r)
 
 l = f.readline()
-print("sleeping")
-time.sleep(10000)
+#print("sleeping")
+#time.sleep(10000)
 print("done")
