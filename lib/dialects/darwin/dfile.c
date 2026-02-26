@@ -205,14 +205,12 @@ void enter_vnode_info(
     /*
      * Enter name characters.
      */
+    if(!Namech[0]) {
+        snpf(Namech, Namechl, "%s", Lf->V_path);
+    }
+
     if (!Lf->nm && Namech[0])
-    {
         enter_nm(ctx, Namech);
-        printf("PSPASD\n", Lf->nm);
-    }
-    else{
-        printf("P\n", Lf->nm);
-    }
 }
 
 /*
