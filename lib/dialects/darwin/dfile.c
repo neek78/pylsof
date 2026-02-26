@@ -152,11 +152,9 @@ void enter_vnode_info(
      * Save path name.
      */
     vip->vip_path[sizeof(vip->vip_path) - 1] = '\0';
-    printf("ZZZZ Path %s\n", vip->vip_path);
     if (vip->vip_path[0] != '\0') {
         Lf->V_path = mkstrcpy(vip->vip_path, (MALLOC_S *)NULL);
     }
-    printf("ZZZZ2 Path %s\n", Lf->V_path);
     /*
      * Save node number.
      */
