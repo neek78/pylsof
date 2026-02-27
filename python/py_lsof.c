@@ -13,6 +13,7 @@
 // https://stackoverflow.com/questions/74472714/efficent-way-to-find-index-of-member-in-string-enum
 
 
+#if 0
 static const char* enum_type_src = R"(
 import enum
 
@@ -26,18 +27,19 @@ class IndexableEnumType(enum.EnumMeta):
 #print(dir(__globals__))
 
 )";
+#endif
 
 static void add_enum_value(PyObject* attrs, PyObject* reverse, const char* name, int value) {
     // FIXME: check for errors!
     PyObject* py_key = PyUnicode_FromString(name);
     PyObject* py_val = PyLong_FromLong(value);
     PyObject_SetItem(attrs, py_key, py_val);
-    PyList_SetItem(reverse, value, py_key);
     Py_DECREF(py_key);
     Py_DECREF(py_val);
 }
 
-static void create_enum(PyObject* module, const char* enum_name, PyObject* values) {
+static void create_enum(PyObject* module, const char* enum_name, 
+        PyObject* values, PyObject* reverse) {
     // FIXME: check for errors!
     PyObject* name = PyUnicode_FromString(enum_name);
     PyObject* args = PyTuple_Pack(2, name, values);
@@ -47,6 +49,23 @@ static void create_enum(PyObject* module, const char* enum_name, PyObject* value
 
     PyObject* sub_enum_type = PyObject_Call(enum_type, args, NULL);
     int ret = PyObject_SetAttr(module, name, sub_enum_type);
+
+    PyObject* key = NULL;
+    PyObject* value = NULL;
+    Py_ssize_t pos = 0;
+    
+    while (PyDict_Next(values, &pos, &key, &value)) {
+        //Py_ssize_t  s;
+        int idx = PyLong_AsInt(value);
+        //printf("pos %lu %ls %d\n", pos, 
+        //        PyUnicode_AsWideCharString(key, &s),
+        //        idx);
+
+        PyObject* e = PyObject_GetAttr(sub_enum_type, key);
+        //printf("  %p\n", e);
+
+        PyList_SetItem(reverse, idx, e);
+    }
 
     Py_DECREF(name);
     Py_DECREF(args);
@@ -73,7 +92,8 @@ static int build_enum_lsof_lock_mode(PyObject* module) {
     add_enum_value(attrs, reverse, "SOLARIS_NFS", LSOF_LOCK_SOLARIS_NFS);
     add_enum_value(attrs, reverse, "SCO_PARTIAL", LSOF_LOCK_SCO_PARTIAL);
     add_enum_value(attrs, reverse, "SCO_FULL", LSOF_LOCK_SCO_FULL);
-    create_enum(module, "LockMode", attrs);
+
+    create_enum(module, "LockMode", attrs, reverse);
     Py_DECREF(attrs);
     return 1;
 };
@@ -107,7 +127,7 @@ static int build_enum_lsof_fd_type(PyObject* module) {
     add_enum_value(attrs, reverse, "LIBRARY_REF", LSOF_FD_LIBRARY_REF);
     add_enum_value(attrs, reverse, "MMAP_UNKNOWN", LSOF_FD_MMAP_UNKNOWN);
     add_enum_value(attrs, reverse, "REGION_UNKNOWN", LSOF_FD_PREGION_UNKNOWN);
-    create_enum(module, "FdType", attrs);
+    create_enum(module, "FdType", attrs, reverse);
     Py_DECREF(attrs);
     Py_DECREF(reverse);
 
@@ -242,7 +262,7 @@ static int build_enum_lsof_file_type(PyObject* module) {
     add_enum_value(attrs, reverse, "VNODE_VDOOR", LSOF_FILE_VNODE_VDOOR);
     add_enum_value(attrs, reverse, "VNODE_VPORT", LSOF_FILE_VNODE_VPORT);
 
-    create_enum(module, "FileType", attrs);
+    create_enum(module, "FileType", attrs, reverse);
     Py_DECREF(attrs);
     //Py_DECREF(reverse);
     return 1;
@@ -250,6 +270,7 @@ static int build_enum_lsof_file_type(PyObject* module) {
 
 static int build_enums(PyObject* module) {
 
+#if 0
    printf("mod 1\n");
    PyObject* filename = PyUnicode_FromString("AHOYTHERE");
    PyObject* code =  Py_CompileStringObject(enum_type_src, filename, Py_file_input, NULL, 0);
@@ -259,7 +280,6 @@ static int build_enums(PyObject* module) {
    PyObject* locals = PyDict_New();
    PyObject* mod = PyEval_EvalCode(code, globals, locals);
    int ret = PyObject_SetAttr(module, name, mod);
-#if 0
    PyObject* mod = PyModule_New("__enum_types");
    printf("mod %p\n",mod);
    PyObject* t = PyObject_GetAttrString(mod, enum_type_src); 
@@ -382,7 +402,7 @@ static PyObject* list_one_process(PyObject *self, PyObject *args) {
 
     ret = PyList_New(proc->num_files);
 
-    for(int i = 0; i < proc->num_files; i++) {
+    for(unsigned int i = 0; i < proc->num_files; i++) {
         struct lsof_file* f = &proc->files[i];
         PyObject* fd = build_one_file(f);
         if (fd == NULL) {
