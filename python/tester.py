@@ -2,6 +2,9 @@
 #import faulthandler
 #faulthandler.enable()
 
+import tracemalloc
+tracemalloc.start()
+
 import time
 import os
 import lsof
@@ -18,6 +21,7 @@ for r in res:
     print(r)
 
 l = f.readline()
+f.close()
 #print("sleeping")
 #time.sleep(10000)
 print("done")
