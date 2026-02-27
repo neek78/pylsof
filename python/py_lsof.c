@@ -10,7 +10,25 @@
 
 #include "../include/lsof.h"
 
+// https://stackoverflow.com/questions/74472714/efficent-way-to-find-index-of-member-in-string-enum
+
+
+static const char* enum_type_src = R"(
+import enum
+
+class IndexableEnumType(enum.EnumMeta):
+    def __new__(metacls, cls, bases, classdict, **kwargs):
+        enum_class = super().__new__(metacls, cls, bases, classdict, **kwargs)
+        for i, v in enumerate(list(enum_class._member_map_.values())):
+            enum_class._member_map_[i] = v
+        return enum_class
+
+#print(dir(__globals__))
+
+)";
+
 static void add_enum_value(PyObject* attrs, const char* name, int value) {
+    // FIXME: check for errors!
     PyObject* key = PyUnicode_FromString(name);
     PyObject* val = PyLong_FromLong(value);
     PyObject_SetItem(attrs, key, val);
@@ -36,8 +54,13 @@ static void create_enum(PyObject* module, const char* enum_name, PyObject* value
     Py_DECREF(sub_enum_type);
 }
 
-static void build_enum_lsof_lock_mode(PyObject* module) {
+static int build_enum_lsof_lock_mode(PyObject* module) {
     PyObject* attrs = PyDict_New();
+    if (attrs == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to allocate a dict for enum lsof_lock_type");
+        return 0;
+    }
+
     add_enum_value(attrs, "NONE", LSOF_LOCK_NONE);
     add_enum_value(attrs, "UNKNOWN", LSOF_LOCK_UNKNOWN);
     add_enum_value(attrs, "READ_PARTIAL", LSOF_LOCK_READ_PARTIAL);
@@ -50,10 +73,16 @@ static void build_enum_lsof_lock_mode(PyObject* module) {
     add_enum_value(attrs, "SCO_FULL", LSOF_LOCK_SCO_FULL);
     create_enum(module, "LockMode", attrs);
     Py_DECREF(attrs);
+    return 1;
 };
 
-static void build_enum_lsof_fd_type(PyObject* module) {
+static int build_enum_lsof_fd_type(PyObject* module) {
     PyObject* attrs = PyDict_New();
+    if (attrs == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to allocate a dict for enum lsof_fd_type");
+        return 0;
+    }
+
     add_enum_value(attrs, "NUMERIC", LSOF_FD_NUMERIC);
     add_enum_value(attrs, "UNKNOWN", LSOF_FD_UNKNOWN);
     add_enum_value(attrs, "CWD", LSOF_FD_CWD);
@@ -77,10 +106,16 @@ static void build_enum_lsof_fd_type(PyObject* module) {
     add_enum_value(attrs, "REGION_UNKNOWN", LSOF_FD_PREGION_UNKNOWN);
     create_enum(module, "FdType", attrs);
     Py_DECREF(attrs);
+
+    return 1;
 }
 
-static void build_enum_lsof_file_type(PyObject* module) {
+static int build_enum_lsof_file_type(PyObject* module) {
     PyObject* attrs = PyDict_New();
+    if (attrs == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to allocate a dict for enum lsof_file_type");
+        return 0;
+    }
 
     add_enum_value(attrs, "NONE", LSOF_FILE_NONE);
 
@@ -204,12 +239,31 @@ static void build_enum_lsof_file_type(PyObject* module) {
 
     create_enum(module, "FileType", attrs);
     Py_DECREF(attrs);
+    return 1;
 };
 
-static void build_enums(PyObject* module) {
-    build_enum_lsof_lock_mode(module);
-    build_enum_lsof_fd_type(module);
-    build_enum_lsof_file_type(module);
+static int build_enums(PyObject* module) {
+
+   printf("mod 1\n");
+   PyObject* filename = PyUnicode_FromString("AHOYTHERE");
+   PyObject* code =  Py_CompileStringObject(enum_type_src, filename, Py_file_input, NULL, 0);
+   PyObject* name = PyUnicode_FromString("__types");
+
+   PyObject* globals = PyDict_New();
+   PyObject* locals = PyDict_New();
+   PyObject* mod = PyEval_EvalCode(code, globals, locals);
+   int ret = PyObject_SetAttr(module, name, mod);
+#if 0
+   PyObject* mod = PyModule_New("__enum_types");
+   printf("mod %p\n",mod);
+   PyObject* t = PyObject_GetAttrString(mod, enum_type_src); 
+   printf("T %p\n",t);
+#endif
+    return
+        build_enum_lsof_lock_mode(module) && 
+        build_enum_lsof_fd_type(module) &&
+        build_enum_lsof_file_type(module);
+    return 1;
 }
 
 static PyObject* context(PyObject *self, PyObject *args) {
@@ -270,25 +324,7 @@ static void process_fd_type(struct lsof_file* f, PyObject* file) {
             PyDict_SetItemString(file, "file_type_num", PyLong_FromUnsignedLong(f->fd_num));
             break;
 
-        case LSOF_FD_CWD:
-        case LSOF_FD_ERROR:
-        case LSOF_FD_NOFD:
-        case LSOF_FD_ROOT_DIR:
-        case LSOF_FD_PARENT_DIR:
-        case LSOF_FD_PROGRAM_TEXT:
-        case LSOF_FD_LIBRARY_TEXT:
-        case LSOF_FD_MEMORY:
-        case LSOF_FD_DELETED:
-        case LSOF_FD_FILEPORT:
-        case LSOF_FD_TASK_CWD:
-        case LSOF_FD_CTTY:
-        case LSOF_FD_JAIL_DIR:
-        case LSOF_FD_VIRTUAL_8086:
-        case LSOF_FD_MERGE_386:
-        case LSOF_FD_MMAP_DEVICE:
-        case LSOF_FD_LIBRARY_REF:
-        case LSOF_FD_MMAP_UNKNOWN:
-        case LSOF_FD_PREGION_UNKNOWN:
+        default:
             break;
     };
 }
@@ -377,6 +413,16 @@ static struct PyModuleDef lsof_module = {
 
 PyMODINIT_FUNC PyInit_lsof(void) {
     PyObject* module = PyModule_Create(&lsof_module);
-    build_enums(module);
+    if(!module) {
+        return NULL;
+    }
+
+    //printf("Enum type %s\n", enum_type_src);
+
+    if(!build_enums(module)) {
+        Py_DECREF(Py_None);
+        return NULL;
+    }
+
     return module;
 }
