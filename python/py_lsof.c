@@ -29,6 +29,24 @@ class IndexableEnumType(enum.EnumMeta):
 )";
 #endif
 
+static PyObject* get_enum_value(PyObject *self, const char* nm, int ft) {
+    PyObject* e_type = PyObject_GetAttrString(self, nm);
+    PyObject* val = PyList_GetItem(e_type, ft);
+    return val;
+}
+
+static PyObject* get_lock_mode_enum(PyObject *self, enum lsof_lock_mode lm) {
+    return get_enum_value(self, "__reverse_LockMode", lm);
+}
+
+static PyObject* get_file_type_enum(PyObject *self, enum lsof_file_type ft) {
+    return get_enum_value(self, "__reverse_FileType", ft);
+}
+
+static PyObject* get_fd_type_enum(PyObject *self, enum lsof_fd_type ft) {
+    return get_enum_value(self, "__reverse_FdType", ft);
+}
+
 static void add_enum_value(PyObject* attrs, const char* name, int value) {
     // FIXME: check for errors!
     PyObject* py_key = PyUnicode_FromString(name);
@@ -61,6 +79,7 @@ static void create_enum(PyObject* module, const char* enum_name,
         PyObject* e = PyObject_GetAttr(sub_enum_type, key);
         int r = PyList_SetItem(reverse, idx, e);
         if (r < 0) {
+            // FIXME: blerg
             printf("fail %d\n", idx);
         }
     }
@@ -315,9 +334,9 @@ static void process_flags(struct lsof_file* f, PyObject* file) {
     }
 }
 
-static void process_fd_type(struct lsof_file* f, PyObject* file) {
+static void process_fd_type(PyObject* self, struct lsof_file* f, PyObject* file) {
     // add the file type itself to the output
-    PyDict_SetItemString(file, "fd_type", Py_BuildValue("i", f->fd_type));
+    PyDict_SetItemString(file, "fd_type", get_fd_type_enum(self, f->fd_type));
 
     // now add all type specific fields
     switch(f->fd_type) {
@@ -335,7 +354,8 @@ static void process_fd_type(struct lsof_file* f, PyObject* file) {
             break;
     };
 }
-static PyObject* build_one_file(struct lsof_file* f) {
+
+static PyObject* build_one_file(PyObject* self, struct lsof_file* f) {
 
     PyObject* fd = PyDict_New();
     if (fd == NULL) {
@@ -343,17 +363,20 @@ static PyObject* build_one_file(struct lsof_file* f) {
     }
     
     process_flags(f, fd);
-    process_fd_type(f, fd);
+    process_fd_type(self, f, fd);
     if(f->name != NULL) {
         PyDict_SetItemString(fd, "name", Py_BuildValue("s", f->name));
     }
 
-    PyDict_SetItemString(fd, "file_type", Py_BuildValue("i", f->file_type));
-    PyDict_SetItemString(fd, "lock", Py_BuildValue("i", f->lock));
+    PyDict_SetItemString(fd, "file_type", get_file_type_enum(self, f->file_type));
+    PyDict_SetItemString(fd, "lock", get_lock_mode_enum(self, f->lock));
+
+    // FIXME: convert to enum
     PyDict_SetItemString(fd, "access", Py_BuildValue("i", f->access));
 
     return fd;
 }
+
 
 static PyObject* list_one_process(PyObject *self, PyObject *args) {
     PyObject* ret = NULL; 
@@ -385,7 +408,7 @@ static PyObject* list_one_process(PyObject *self, PyObject *args) {
 
     for(unsigned int i = 0; i < proc->num_files; i++) {
         struct lsof_file* f = &proc->files[i];
-        PyObject* fd = build_one_file(f);
+        PyObject* fd = build_one_file(self, f);
         if (fd == NULL) {
             Py_DECREF(ret);
             ret = NULL;
