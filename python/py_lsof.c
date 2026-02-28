@@ -36,6 +36,16 @@ static struct PyModuleDef lsof_module = {
     NULL,
 };
 
+// put an optionally-NULL string in a dictionary, if it's not NULL
+static void fill_str(PyObject* out, const char* key, const char* val) {
+    assert(out != NULL);
+    assert(key != NULL);
+    if (val == NULL)
+        return;
+
+    PyDict_SetItemString(out, key, PyUnicode_FromString(val));
+}
+
 static int context_init(ContextObject *self, PyObject *args, PyObject *kwds);
 static void context_dealloc(ContextObject *self);
 
@@ -93,6 +103,7 @@ static void create_enum(PyObject* module, const char* enum_name,
         if (r < 0) {
             // FIXME: blerg
             printf("fail %d\n", idx);
+            abort();
         }
     }
 
@@ -375,27 +386,42 @@ static PyObject* build_one_file(struct lsof_file* f) {
     process_flags(f, fd);
     process_fd_type(f, fd);
 
-    if(f->name != NULL) {
-        PyDict_SetItemString(fd, "name", Py_BuildValue("s", f->name));
-    }
+    fill_str(fd, "name", f->name);
 
     PyDict_SetItemString(fd, "file_type", get_file_type_enum(f->file_type));
     PyDict_SetItemString(fd, "lock", get_lock_mode_enum(f->lock));
 
     // FIXME: convert to enum
-    PyDict_SetItemString(fd, "access", Py_BuildValue("i", f->access));
+    PyDict_SetItemString(fd, "access", PyLong_FromUnsignedLong(f->access));
 
     return fd;
 }
 
-static PyObject* build_process(struct lsof_process* proc) {
-    PyObject* ret = PyDict_New();
-    PyObject* file_list = PyList_New(proc->num_files);
+static void fill_process_particulars(struct lsof_process* proc, PyObject* out) {
+    fill_str(out, "command", proc->command);
+    fill_str(out, "task_cmd", proc->task_cmd);
+    fill_str(out, "solaris_zone", proc->solaris_zone);
+    fill_str(out, "selinux_context", proc->selinux_context);
+    PyDict_SetItemString(out, "pid", PyLong_FromUnsignedLong(proc->pid));
+    PyDict_SetItemString(out, "tid", PyLong_FromUnsignedLong(proc->tid));
+    PyDict_SetItemString(out, "pgid", PyLong_FromUnsignedLong(proc->pgid));
+    PyDict_SetItemString(out, "ppid", PyLong_FromUnsignedLong(proc->ppid));
+    PyDict_SetItemString(out, "uid", PyLong_FromUnsignedLong(proc->uid));
+}
 
+static PyObject* build_process(struct lsof_process* proc) {
+    printf("build_process %p\n",proc);
+    PyObject* ret = PyDict_New();
+    // FIXME: prealloc proc->num_files);
+    PyObject* file_list = PyList_New(0);
+
+    // FIXME: might leak here
     if(ret == NULL || file_list == NULL) {
         PyErr_Format(PyExc_MemoryError, "failed to allocate in build_process");
         return NULL;
     }
+
+    fill_process_particulars(proc, ret);
 
     for(unsigned int i = 0; i < proc->num_files; i++) {
         assert(ret != NULL);
@@ -403,21 +429,23 @@ static PyObject* build_process(struct lsof_process* proc) {
         PyObject* fd = build_one_file(f);
         if (fd == NULL) {
             Py_DECREF(ret);
+            Py_DECREF(file_list);
             return NULL;
         }
 
         PyList_Append(file_list, fd);
     }
 
-    // insert file_list in ret
-    //
+    PyDict_SetItemString(ret, "files", file_list);
     return ret;
 }
 
 static PyObject* grind_results(ContextObject *self, struct lsof_result* result) {
     assert(result);
 
-    PyObject* ret = PyList_New(result->num_processes);
+    // FIXME: prealloc proc->num_files);
+    //result->num_processes);
+    PyObject* ret = PyList_New(0);
     if(ret == NULL) {
         PyErr_Format(PyExc_MemoryError, "failed to allocate a list in grind_results");
         return NULL;
@@ -536,7 +564,6 @@ PyMODINIT_FUNC PyInit_lsof(void) {
     }
 
     PyModule_AddObject(module, "context", (PyObject *) &ContextType);
-
     return module;
 }
 

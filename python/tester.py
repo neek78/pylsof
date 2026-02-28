@@ -9,6 +9,8 @@ import time
 import os
 import lsof
 import IPython
+import json
+import pprint 
 
 f=open("compile_commands.json", mode="r")
 
@@ -32,9 +34,11 @@ print("gather...")
 r = c.gather()
 
 print("begin")
-for i in r:
-    print(i)
-    print()
-    pass
+#print(json.dumps(r, sort_keys=True, indent=4))
+pprint.pp(r)
+#for i in r:
+#    print(i)
+#    print()
+#    pass
 #IPython.embed()
 print("done2")
