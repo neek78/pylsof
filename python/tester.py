@@ -27,11 +27,14 @@ f.close()
 
 print("context...")
 c = lsof.context()
+c.select_pid(os.getpid())
 print("gather...")
 r = c.gather()
 
 print("begin")
 for i in r:
-    print(r)
+    print(i)
+    print()
+    pass
 #IPython.embed()
 print("done2")

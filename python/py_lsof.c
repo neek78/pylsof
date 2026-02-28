@@ -60,7 +60,6 @@ static PyObject* get_file_type_enum(enum lsof_file_type ft) {
 }
 
 static PyObject* get_fd_type_enum(enum lsof_fd_type ft) {
-    printf("GFDTE\n");
     return get_enum_value("__reverse_FdType", ft);
 }
 
@@ -348,11 +347,9 @@ static void process_flags(struct lsof_file* f, PyObject* file) {
     }
 }
 
-static void process_fd_type(PyObject* self, struct lsof_file* f, PyObject* file) {
+static void process_fd_type(struct lsof_file* f, PyObject* file) {
     // add the file type itself to the output
-    printf("AHOW1\n");
     PyDict_SetItemString(file, "fd_type", get_fd_type_enum(f->fd_type));
-    printf("AHOW2\n");
 
     // now add type specific fields
     switch(f->fd_type) {
@@ -362,8 +359,9 @@ static void process_fd_type(PyObject* self, struct lsof_file* f, PyObject* file)
             break;
 
         case LSOF_FD_UNKNOWN:
-            // FIXME: this is wrong
-            PyDict_SetItemString(file, "file_type_num", PyLong_FromUnsignedLong(f->fd_num));
+            // unknown file type - unknown_file_type_number should be populated
+            PyDict_SetItemString(file, "unknown_file_type_number", 
+                    PyLong_FromUnsignedLong(f->unknown_file_type_number));
             break;
 
         default:
@@ -371,7 +369,7 @@ static void process_fd_type(PyObject* self, struct lsof_file* f, PyObject* file)
     };
 }
 
-static PyObject* build_one_file(ContextObject* self, struct lsof_file* f) {
+static PyObject* build_one_file(struct lsof_file* f) {
 
     PyObject* fd = PyDict_New();
     if (fd == NULL) {
@@ -379,23 +377,19 @@ static PyObject* build_one_file(ContextObject* self, struct lsof_file* f) {
         return NULL;
     }
     
-    printf("BOF 1\n");
     process_flags(f, fd);
-    printf("BOF 2a\n");
-    process_fd_type(self, f, fd);
+    process_fd_type(f, fd);
+
     if(f->name != NULL) {
-        printf("BOF 3b\n");
         PyDict_SetItemString(fd, "name", Py_BuildValue("s", f->name));
     }
 
-    printf("BOF 2\n");
     PyDict_SetItemString(fd, "file_type", get_file_type_enum(f->file_type));
     PyDict_SetItemString(fd, "lock", get_lock_mode_enum(f->lock));
 
     // FIXME: convert to enum
     PyDict_SetItemString(fd, "access", Py_BuildValue("i", f->access));
 
-    printf("BOF 3\n");
     return fd;
 }
 
@@ -447,57 +441,86 @@ out:
 }
 #endif
 
-static PyObject* grind_results(ContextObject *self, struct lsof_result* result) {
+static PyObject* build_process(struct lsof_process* proc) {
+    PyObject* ret = PyDict_New();
+    PyObject* file_list = PyList_New(proc->num_files);
 
-    assert(result);
-    printf("grind_results result %p num proc %lu\n", result, result->num_processes);
-    struct lsof_process* proc = &result->processes[0];
-
-    PyObject* ret = PyList_New(0);
-    Py_INCREF(ret);
-
-    printf("grind1 ret = %p\n", ret);
-    for(unsigned int i = 0; i < proc->num_files; i++) {
-        struct lsof_file* f = &proc->files[i];
-        printf("loop\n");
-#if 1
-        PyObject* fd = build_one_file(self, f);
-        printf("back\n");
-        if (fd == NULL) {
-            printf("FAIL\n");
-            Py_DECREF(ret);
-            ret = NULL;
-            break;
-        }
-        PyList_Append(ret, fd);
-#else
-        PyList_Append(ret, PyLong_FromUnsignedLong(i));
-#endif
+    if(ret == NULL || file_list == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to allocate in build_process");
+        return NULL;
     }
-    printf("grind2\n");
+
+    for(unsigned int i = 0; i < proc->num_files; i++) {
+        assert(ret != NULL);
+        struct lsof_file* f = &proc->files[i];
+        PyObject* fd = build_one_file(f);
+        if (fd == NULL) {
+            Py_DECREF(ret);
+            return NULL;
+        }
+
+        PyList_Append(file_list, fd);
+    }
+
+    // insert file_list in ret
+    //
     return ret;
 }
 
-static PyObject* gather(ContextObject *self, PyObject *args) {
+static PyObject* grind_results(ContextObject *self, struct lsof_result* result) {
+    assert(result);
 
-    pid_t pid = getpid();
-    enum lsof_error res = lsof_select_pid(self->ctx, pid, 0);
-    // printf("gather1 self %p ctx %p res %d\n", self, self->ctx, res);
+    PyObject* ret = PyList_New(result->num_processes);
+    if(ret == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to allocate a list in grind_results");
+        return NULL;
+    }
 
+    for(unsigned int j = 0; j < result->num_processes; j++) {
+        struct lsof_process* proc = &result->processes[j];
+
+        PyObject* proc_dict = build_process(proc);
+
+        if(proc_dict == NULL) {
+            Py_DECREF(ret);
+            return NULL;
+        }
+
+        PyList_Append(ret, proc_dict);
+    }
+
+    return ret;
+}
+
+static PyObject* context_gather(ContextObject *self, PyObject *args) {
+    PyObject* ret = NULL;
     struct lsof_result *result = NULL;
     enum lsof_error err = lsof_gather(self->ctx, &result);
-    // printf("gather2 %d result %p\n", err, result);
 
     if (err != LSOF_SUCCESS) {
         PyErr_Format(PyExc_RuntimeError, "lsof_gather failed, err %d", err);
-        return NULL;
+    } else {
+        ret = grind_results(self, result);
     }
     
-    // printf("gather3 num proc %lu\n", result->num_processes);
-
-    PyObject* ret = grind_results(self, result);
     lsof_free_result(result);
     return ret;
+}
+
+static PyObject* context_select_pid(ContextObject *self, PyObject *args) {
+    pid_t pid;
+
+    if (!PyArg_ParseTuple(args, _Py_PARSE_PID, &pid))
+        return NULL;
+
+    printf("select_pid %d\n",pid);
+
+    enum lsof_error err = lsof_select_pid(self->ctx, pid, 0);
+    if (err != LSOF_SUCCESS) {
+        PyErr_Format(PyExc_RuntimeError, "lsof_select_pid failed, err %d", err);
+    }
+
+    Py_RETURN_NONE;
 }
 
 static PyMemberDef context_members[] = {
@@ -505,7 +528,8 @@ static PyMemberDef context_members[] = {
 };
 
 static PyMethodDef context_methods[] = {
-    {"gather", (PyCFunction) gather , METH_NOARGS, "gather desc"},
+    {"select_pid", (PyCFunction) context_select_pid, METH_VARARGS, "select_pid desc"},
+    {"gather", (PyCFunction) context_gather , METH_NOARGS, "gather desc"},
     {NULL}
 };
 
