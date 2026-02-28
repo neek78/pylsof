@@ -24,7 +24,14 @@ l = f.readline()
 f.close()
 #print("sleeping")
 #time.sleep(10000)
-print("done")
 
-lsof.context()
+print("context...")
+c = lsof.context()
+print("gather...")
+r = c.gather()
+
+print("begin")
+for i in r:
+    print(r)
 #IPython.embed()
+print("done2")

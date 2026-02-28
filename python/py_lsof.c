@@ -19,32 +19,49 @@ typedef struct {
     struct lsof_context* ctx;
 } ContextObject;
 
-static PyObject* results_new(PyTypeObject *type, PyObject *args, PyObject *kwds);
+static PyMethodDef lsof_methods[] = {
+//    {"list_one_process", list_one_process, METH_NOARGS, "list open files for one process."},
+    {NULL, NULL, 0, NULL}
+};
+
+static struct PyModuleDef lsof_module = {
+    PyModuleDef_HEAD_INIT,
+    "lsof",
+    "description.",
+    -1,
+    lsof_methods,
+    NULL,
+    NULL,
+    NULL,
+    NULL,
+};
+
+//static PyObject* results_new(PyTypeObject *type, PyObject *args, PyObject *kwds);
 static int results_init(ResultsObject *self, PyObject *args, PyObject *kwds);
 static void results_dealloc(ResultsObject *self);
 
-static PyObject* context_new(PyTypeObject *type, PyObject *args, PyObject *kwds);
+//static PyObject* context_new(PyTypeObject *type, PyObject *args, PyObject *kwds);
 static int context_init(ContextObject *self, PyObject *args, PyObject *kwds);
 static void context_dealloc(ContextObject *self);
 
-
-
-static PyObject* get_enum_value(PyObject *self, const char* nm, int ft) {
-    PyObject* e_type = PyObject_GetAttrString(self, nm);
+static PyObject* get_enum_value(const char* nm, int ft) {
+    PyObject* module = PyState_FindModule(&lsof_module);
+    PyObject* e_type = PyObject_GetAttrString(module, nm);
     PyObject* val = PyList_GetItem(e_type, ft);
     return val;
 }
 
-static PyObject* get_lock_mode_enum(PyObject *self, enum lsof_lock_mode lm) {
-    return get_enum_value(self, "__reverse_LockMode", lm);
+static PyObject* get_lock_mode_enum(enum lsof_lock_mode lm) {
+    return get_enum_value("__reverse_LockMode", lm);
 }
 
-static PyObject* get_file_type_enum(PyObject *self, enum lsof_file_type ft) {
-    return get_enum_value(self, "__reverse_FileType", ft);
+static PyObject* get_file_type_enum(enum lsof_file_type ft) {
+    return get_enum_value("__reverse_FileType", ft);
 }
 
-static PyObject* get_fd_type_enum(PyObject *self, enum lsof_fd_type ft) {
-    return get_enum_value(self, "__reverse_FdType", ft);
+static PyObject* get_fd_type_enum(enum lsof_fd_type ft) {
+    printf("GFDTE\n");
+    return get_enum_value("__reverse_FdType", ft);
 }
 
 static void add_enum_value(PyObject* attrs, const char* name, int value) {
@@ -333,7 +350,9 @@ static void process_flags(struct lsof_file* f, PyObject* file) {
 
 static void process_fd_type(PyObject* self, struct lsof_file* f, PyObject* file) {
     // add the file type itself to the output
-    PyDict_SetItemString(file, "fd_type", get_fd_type_enum(self, f->fd_type));
+    printf("AHOW1\n");
+    PyDict_SetItemString(file, "fd_type", get_fd_type_enum(f->fd_type));
+    printf("AHOW2\n");
 
     // now add type specific fields
     switch(f->fd_type) {
@@ -352,29 +371,36 @@ static void process_fd_type(PyObject* self, struct lsof_file* f, PyObject* file)
     };
 }
 
-static PyObject* build_one_file(PyObject* self, struct lsof_file* f) {
+static PyObject* build_one_file(ContextObject* self, struct lsof_file* f) {
 
     PyObject* fd = PyDict_New();
     if (fd == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to allocate dict in build_one_file()");
         return NULL;
     }
     
+    printf("BOF 1\n");
     process_flags(f, fd);
+    printf("BOF 2a\n");
     process_fd_type(self, f, fd);
     if(f->name != NULL) {
+        printf("BOF 3b\n");
         PyDict_SetItemString(fd, "name", Py_BuildValue("s", f->name));
     }
 
-    PyDict_SetItemString(fd, "file_type", get_file_type_enum(self, f->file_type));
-    PyDict_SetItemString(fd, "lock", get_lock_mode_enum(self, f->lock));
+    printf("BOF 2\n");
+    PyDict_SetItemString(fd, "file_type", get_file_type_enum(f->file_type));
+    PyDict_SetItemString(fd, "lock", get_lock_mode_enum(f->lock));
 
     // FIXME: convert to enum
     PyDict_SetItemString(fd, "access", Py_BuildValue("i", f->access));
 
+    printf("BOF 3\n");
     return fd;
 }
 
 
+#if 0
 static PyObject* list_one_process(PyObject *self, PyObject *args) {
     PyObject* ret = NULL; 
     struct lsof_result *result = NULL;
@@ -419,12 +445,67 @@ out:
     lsof_destroy(ctx);
     return ret;
 }
+#endif
+
+static PyObject* grind_results(ContextObject *self, struct lsof_result* result) {
+
+    assert(result);
+    printf("grind_results result %p num proc %lu\n", result, result->num_processes);
+    struct lsof_process* proc = &result->processes[0];
+
+    PyObject* ret = PyList_New(0);
+    Py_INCREF(ret);
+
+    printf("grind1 ret = %p\n", ret);
+    for(unsigned int i = 0; i < proc->num_files; i++) {
+        struct lsof_file* f = &proc->files[i];
+        printf("loop\n");
+#if 1
+        PyObject* fd = build_one_file(self, f);
+        printf("back\n");
+        if (fd == NULL) {
+            printf("FAIL\n");
+            Py_DECREF(ret);
+            ret = NULL;
+            break;
+        }
+        PyList_Append(ret, fd);
+#else
+        PyList_Append(ret, PyLong_FromUnsignedLong(i));
+#endif
+    }
+    printf("grind2\n");
+    return ret;
+}
+
+static PyObject* gather(ContextObject *self, PyObject *args) {
+
+    pid_t pid = getpid();
+    enum lsof_error res = lsof_select_pid(self->ctx, pid, 0);
+    // printf("gather1 self %p ctx %p res %d\n", self, self->ctx, res);
+
+    struct lsof_result *result = NULL;
+    enum lsof_error err = lsof_gather(self->ctx, &result);
+    // printf("gather2 %d result %p\n", err, result);
+
+    if (err != LSOF_SUCCESS) {
+        PyErr_Format(PyExc_RuntimeError, "lsof_gather failed, err %d", err);
+        return NULL;
+    }
+    
+    // printf("gather3 num proc %lu\n", result->num_processes);
+
+    PyObject* ret = grind_results(self, result);
+    lsof_free_result(result);
+    return ret;
+}
 
 static PyMemberDef context_members[] = {
     {NULL}
 };
 
 static PyMethodDef context_methods[] = {
+    {"gather", (PyCFunction) gather , METH_NOARGS, "gather desc"},
     {NULL}
 };
 
@@ -464,44 +545,16 @@ PyTypeObject ContextType = {
     .tp_methods = context_methods,
 };
 
-#if 0
-static PyObject* results_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
-{
-    ResultsObject* self = PyObject_New(ResultsObject, &ResultsType);
-    printf("constructor2 results self %p\n", self);
-    return (PyObject *) self;
-}
-#endif
-
 static int results_init(ResultsObject *self, PyObject *args, PyObject *kwds)
 {
-#if 0
-    struct lsof_context* ctx = lsof_new();
-    if (ctx == NULL) {
-        PyErr_Format(PyExc_MemoryError, "failed to allocate a context");
-        return -1;
-    }
-    self->ctx = ctx;
-    printf("init self %p ctx %p\n", self, self->ctx);
-#endif
+    printf("results init self %p \n", self);
     return 0;
 }
 
 static void results_dealloc(ResultsObject *self){ 
     printf("destructor self %p \n", self);
-    //lsof_destroy(self->ctx);
 }
 
-#if 0
-static PyObject* context_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
-{
-    ContextObject* self = PyObject_New(ContextObject, &ContextType);
-    self->ctx = NULL;
-    printf("constructor2 self %p\n", self);
-    return (PyObject *) self;
-}
-
-#endif
 static int context_init(ContextObject *self, PyObject *args, PyObject *kwds)
 {
     struct lsof_context* ctx = lsof_new();
@@ -510,31 +563,14 @@ static int context_init(ContextObject *self, PyObject *args, PyObject *kwds)
         return -1;
     }
     self->ctx = ctx;
-    printf("init self %p ctx %p\n", self, self->ctx);
+    printf("context init self %p ctx %p\n", self, self->ctx);
     return 0;
 }
 
 static void context_dealloc(ContextObject *self){ 
-    printf("destructor self %p ctx %p\n", self, self->ctx);
+    printf("context destructor self %p ctx %p\n", self, self->ctx);
     lsof_destroy(self->ctx);
 }
-
-static PyMethodDef lsof_methods[] = {
-    {"list_one_process", list_one_process, METH_NOARGS, "list open files for one process."},
-    {NULL, NULL, 0, NULL}
-};
-
-static struct PyModuleDef lsof_module = {
-    PyModuleDef_HEAD_INIT,
-    "lsof",
-    "description.",
-    -1,
-    lsof_methods,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
-};
 
 static int build_types(PyObject* module) {
     if (PyType_Ready(&ContextType) < 0) {
@@ -564,3 +600,4 @@ PyMODINIT_FUNC PyInit_lsof(void) {
 
     return module;
 }
+
