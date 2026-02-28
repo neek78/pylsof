@@ -10,6 +10,25 @@
 
 #include "../include/lsof.h"
 
+typedef struct {
+    PyObject_HEAD
+} ResultsObject;
+
+typedef struct {
+    PyObject_HEAD
+    struct lsof_context* ctx;
+} ContextObject;
+
+static PyObject* results_new(PyTypeObject *type, PyObject *args, PyObject *kwds);
+static int results_init(ResultsObject *self, PyObject *args, PyObject *kwds);
+static void results_dealloc(ResultsObject *self);
+
+static PyObject* context_new(PyTypeObject *type, PyObject *args, PyObject *kwds);
+static int context_init(ContextObject *self, PyObject *args, PyObject *kwds);
+static void context_dealloc(ContextObject *self);
+
+
+
 static PyObject* get_enum_value(PyObject *self, const char* nm, int ft) {
     PyObject* e_type = PyObject_GetAttrString(self, nm);
     PyObject* val = PyList_GetItem(e_type, ft);
@@ -49,6 +68,7 @@ static void create_enum(PyObject* module, const char* enum_name,
 
     PyObject* sub_enum_type = PyObject_Call(enum_type, args, NULL);
     int ret = PyObject_SetAttr(module, name, sub_enum_type);
+    (void)ret;
 
     PyObject* key = NULL;
     PyObject* value = NULL;
@@ -68,6 +88,7 @@ static void create_enum(PyObject* module, const char* enum_name,
     char buf[100];
     snprintf(buf, sizeof(buf), "__reverse_%s", enum_name);
     int ret2 = PyObject_SetAttrString(module, buf, reverse);
+    (void)ret2;
 
     Py_DECREF(name);
     Py_DECREF(args);
@@ -399,15 +420,6 @@ out:
     return ret;
 }
 
-typedef struct {
-    PyObject_HEAD
-    struct lsof_context* ctx;
-} ContextObject;
-
-static PyObject* context_new(PyTypeObject *type, PyObject *args, PyObject *kwds);
-static int context_init(ContextObject *self, PyObject *args, PyObject *kwds);
-static void context_dealloc(ContextObject *self);
-
 static PyMemberDef context_members[] = {
     {NULL}
 };
@@ -416,20 +428,71 @@ static PyMethodDef context_methods[] = {
     {NULL}
 };
 
+static PyMemberDef results_members[] = {
+    {NULL}
+};
+
+static PyMethodDef results_methods[] = {
+    {NULL}
+};
+
+PyTypeObject ResultsType = {
+    PyVarObject_HEAD_INIT(NULL, 0)
+    .tp_name = "Results",
+    .tp_doc = "lsof context",
+    .tp_basicsize = sizeof(ResultsObject),
+    .tp_itemsize = 0,
+    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HEAPTYPE,
+    // .tp_new = results_new,
+    .tp_init = (initproc) results_init,
+    .tp_dealloc = (destructor) results_dealloc,
+    .tp_members = results_members,
+    .tp_methods = results_methods,
+};
+
 PyTypeObject ContextType = {
     PyVarObject_HEAD_INIT(NULL, 0)
     .tp_name = "Context",
     .tp_doc = "lsof context",
     .tp_basicsize = sizeof(ContextObject),
     .tp_itemsize = 0,
-    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HEAPTYPE ,
-    .tp_new = context_new,
+    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HEAPTYPE,
+    //.tp_new = context_new,
     .tp_init = (initproc) context_init,
     .tp_dealloc = (destructor) context_dealloc,
     .tp_members = context_members,
     .tp_methods = context_methods,
 };
 
+#if 0
+static PyObject* results_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
+{
+    ResultsObject* self = PyObject_New(ResultsObject, &ResultsType);
+    printf("constructor2 results self %p\n", self);
+    return (PyObject *) self;
+}
+#endif
+
+static int results_init(ResultsObject *self, PyObject *args, PyObject *kwds)
+{
+#if 0
+    struct lsof_context* ctx = lsof_new();
+    if (ctx == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to allocate a context");
+        return -1;
+    }
+    self->ctx = ctx;
+    printf("init self %p ctx %p\n", self, self->ctx);
+#endif
+    return 0;
+}
+
+static void results_dealloc(ResultsObject *self){ 
+    printf("destructor self %p \n", self);
+    //lsof_destroy(self->ctx);
+}
+
+#if 0
 static PyObject* context_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
 {
     ContextObject* self = PyObject_New(ContextObject, &ContextType);
@@ -438,6 +501,7 @@ static PyObject* context_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
     return (PyObject *) self;
 }
 
+#endif
 static int context_init(ContextObject *self, PyObject *args, PyObject *kwds)
 {
     struct lsof_context* ctx = lsof_new();
@@ -472,20 +536,31 @@ static struct PyModuleDef lsof_module = {
     NULL,
 };
 
+static int build_types(PyObject* module) {
+    if (PyType_Ready(&ContextType) < 0) {
+        return 0;
+    }
+
+    if(!build_enums(module)) {
+        return 0;
+    }
+
+    return 1;
+}
+
 PyMODINIT_FUNC PyInit_lsof(void) {
-    if (PyType_Ready(&ContextType) < 0)
-        return NULL;
 
     PyObject* module = PyModule_Create(&lsof_module);
     if(!module) {
         return NULL;
     }
 
-    if(!build_enums(module)) {
+    if(!build_types(module)) {
         Py_DECREF(module);
         return NULL;
     }
 
     PyModule_AddObject(module, "context", (PyObject *) &ContextType);
+
     return module;
 }
