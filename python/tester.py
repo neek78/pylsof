@@ -26,4 +26,5 @@ f.close()
 #time.sleep(10000)
 print("done")
 
-IPython.embed()
+lsof.context()
+#IPython.embed()

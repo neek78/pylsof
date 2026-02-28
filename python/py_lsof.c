@@ -10,25 +10,6 @@
 
 #include "../include/lsof.h"
 
-// https://stackoverflow.com/questions/74472714/efficent-way-to-find-index-of-member-in-string-enum
-
-
-#if 0
-static const char* enum_type_src = R"(
-import enum
-
-class IndexableEnumType(enum.EnumMeta):
-    def __new__(metacls, cls, bases, classdict, **kwargs):
-        enum_class = super().__new__(metacls, cls, bases, classdict, **kwargs)
-        for i, v in enumerate(list(enum_class._member_map_.values())):
-            enum_class._member_map_[i] = v
-        return enum_class
-
-#print(dir(__globals__))
-
-)";
-#endif
-
 static PyObject* get_enum_value(PyObject *self, const char* nm, int ft) {
     PyObject* e_type = PyObject_GetAttrString(self, nm);
     PyObject* val = PyList_GetItem(e_type, ft);
@@ -291,11 +272,6 @@ static int build_enums(PyObject* module) {
         build_enum_lsof_file_type(module);
 }
 
-static PyObject* context(PyObject *self, PyObject *args) {
-    Py_INCREF(Py_None);
-    return Py_None;
-}
-
 static PyObject* decode_dev(uint64_t dev) {
     PyObject* dict = PyDict_New();
     if(dict == NULL) {
@@ -338,7 +314,7 @@ static void process_fd_type(PyObject* self, struct lsof_file* f, PyObject* file)
     // add the file type itself to the output
     PyDict_SetItemString(file, "fd_type", get_fd_type_enum(self, f->fd_type));
 
-    // now add all type specific fields
+    // now add type specific fields
     switch(f->fd_type) {
         case LSOF_FD_NUMERIC:
             // fd_num is vaild
@@ -423,8 +399,63 @@ out:
     return ret;
 }
 
+typedef struct {
+    PyObject_HEAD
+    struct lsof_context* ctx;
+} ContextObject;
+
+static PyObject* context_new(PyTypeObject *type, PyObject *args, PyObject *kwds);
+static int context_init(ContextObject *self, PyObject *args, PyObject *kwds);
+static void context_dealloc(ContextObject *self);
+
+static PyMemberDef context_members[] = {
+    {NULL}
+};
+
+static PyMethodDef context_methods[] = {
+    {NULL}
+};
+
+PyTypeObject ContextType = {
+    PyVarObject_HEAD_INIT(NULL, 0)
+    .tp_name = "Context",
+    .tp_doc = "lsof context",
+    .tp_basicsize = sizeof(ContextObject),
+    .tp_itemsize = 0,
+    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HEAPTYPE ,
+    .tp_new = context_new,
+    .tp_init = (initproc) context_init,
+    .tp_dealloc = (destructor) context_dealloc,
+    .tp_members = context_members,
+    .tp_methods = context_methods,
+};
+
+static PyObject* context_new(PyTypeObject *type, PyObject *args, PyObject *kwds)
+{
+    ContextObject* self = PyObject_New(ContextObject, &ContextType);
+    self->ctx = NULL;
+    printf("constructor2 self %p\n", self);
+    return (PyObject *) self;
+}
+
+static int context_init(ContextObject *self, PyObject *args, PyObject *kwds)
+{
+    struct lsof_context* ctx = lsof_new();
+    if (ctx == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to allocate a context");
+        return -1;
+    }
+    self->ctx = ctx;
+    printf("init self %p ctx %p\n", self, self->ctx);
+    return 0;
+}
+
+static void context_dealloc(ContextObject *self){ 
+    printf("destructor self %p ctx %p\n", self, self->ctx);
+    lsof_destroy(self->ctx);
+}
+
 static PyMethodDef lsof_methods[] = {
-    {"context", context, METH_NOARGS, "create an lsof context."},
     {"list_one_process", list_one_process, METH_NOARGS, "list open files for one process."},
     {NULL, NULL, 0, NULL}
 };
@@ -442,6 +473,9 @@ static struct PyModuleDef lsof_module = {
 };
 
 PyMODINIT_FUNC PyInit_lsof(void) {
+    if (PyType_Ready(&ContextType) < 0)
+        return NULL;
+
     PyObject* module = PyModule_Create(&lsof_module);
     if(!module) {
         return NULL;
@@ -452,5 +486,6 @@ PyMODINIT_FUNC PyInit_lsof(void) {
         return NULL;
     }
 
+    PyModule_AddObject(module, "context", (PyObject *) &ContextType);
     return module;
 }
