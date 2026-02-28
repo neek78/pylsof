@@ -36,11 +36,6 @@ static struct PyModuleDef lsof_module = {
     NULL,
 };
 
-//static PyObject* results_new(PyTypeObject *type, PyObject *args, PyObject *kwds);
-static int results_init(ResultsObject *self, PyObject *args, PyObject *kwds);
-static void results_dealloc(ResultsObject *self);
-
-//static PyObject* context_new(PyTypeObject *type, PyObject *args, PyObject *kwds);
 static int context_init(ContextObject *self, PyObject *args, PyObject *kwds);
 static void context_dealloc(ContextObject *self);
 
@@ -312,12 +307,12 @@ static int build_enums(PyObject* module) {
 static PyObject* decode_dev(uint64_t dev) {
     PyObject* dict = PyDict_New();
     if(dict == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to allocate dict for decode_dev");
         return NULL;
     }
 
     PyDict_SetItemString(dict, "major", PyLong_FromUnsignedLong(major(dev)));
     PyDict_SetItemString(dict, "minor", PyLong_FromUnsignedLong(minor(dev)));
-
     return dict;
 }
 
@@ -392,54 +387,6 @@ static PyObject* build_one_file(struct lsof_file* f) {
 
     return fd;
 }
-
-
-#if 0
-static PyObject* list_one_process(PyObject *self, PyObject *args) {
-    PyObject* ret = NULL; 
-    struct lsof_result *result = NULL;
-
-    struct lsof_context* ctx = lsof_new();
-    if (ctx == NULL) {
-        PyErr_Format(PyExc_MemoryError, "failed to allocate a context");
-        return NULL;
-    }
-
-    pid_t pid = getpid();
-
-    enum lsof_error err = lsof_select_pid(ctx, pid, 0);
-    if (err != LSOF_SUCCESS) {
-        PyErr_Format(PyExc_RuntimeError, "lsof_select_pid_failed, err %d", err);
-        goto out;
-    }
-
-    err = lsof_gather(ctx, &result);
-    if (err != LSOF_SUCCESS) {
-        PyErr_Format(PyExc_RuntimeError, "lsof_gather failed, err %d", err);
-        goto out;
-    }
-
-    struct lsof_process* proc = &result->processes[0];
-
-    ret = PyList_New(proc->num_files);
-
-    for(unsigned int i = 0; i < proc->num_files; i++) {
-        struct lsof_file* f = &proc->files[i];
-        PyObject* fd = build_one_file(self, f);
-        if (fd == NULL) {
-            Py_DECREF(ret);
-            ret = NULL;
-            goto out;
-        }
-        PyList_SetItem(ret, i, fd);
-    }
-
-out:
-    lsof_free_result(result);
-    lsof_destroy(ctx);
-    return ret;
-}
-#endif
 
 static PyObject* build_process(struct lsof_process* proc) {
     PyObject* ret = PyDict_New();
@@ -533,28 +480,6 @@ static PyMethodDef context_methods[] = {
     {NULL}
 };
 
-static PyMemberDef results_members[] = {
-    {NULL}
-};
-
-static PyMethodDef results_methods[] = {
-    {NULL}
-};
-
-PyTypeObject ResultsType = {
-    PyVarObject_HEAD_INIT(NULL, 0)
-    .tp_name = "Results",
-    .tp_doc = "lsof context",
-    .tp_basicsize = sizeof(ResultsObject),
-    .tp_itemsize = 0,
-    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HEAPTYPE,
-    // .tp_new = results_new,
-    .tp_init = (initproc) results_init,
-    .tp_dealloc = (destructor) results_dealloc,
-    .tp_members = results_members,
-    .tp_methods = results_methods,
-};
-
 PyTypeObject ContextType = {
     PyVarObject_HEAD_INIT(NULL, 0)
     .tp_name = "Context",
@@ -568,16 +493,6 @@ PyTypeObject ContextType = {
     .tp_members = context_members,
     .tp_methods = context_methods,
 };
-
-static int results_init(ResultsObject *self, PyObject *args, PyObject *kwds)
-{
-    printf("results init self %p \n", self);
-    return 0;
-}
-
-static void results_dealloc(ResultsObject *self){ 
-    printf("destructor self %p \n", self);
-}
 
 static int context_init(ContextObject *self, PyObject *args, PyObject *kwds)
 {
