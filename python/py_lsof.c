@@ -194,7 +194,7 @@ static int build_enum_lsof_fd_type(PyObject* module) {
     add_enum_value(attrs, "TASK_CWD", LSOF_FD_TASK_CWD);
     add_enum_value(attrs, "CTTY", LSOF_FD_CTTY);
     add_enum_value(attrs, "JAIL_DIR", LSOF_FD_JAIL_DIR);
-    add_enum_value(attrs, "VIRtUAL_8086", LSOF_FD_VIRTUAL_8086);
+    add_enum_value(attrs, "VIRTUAL_8086", LSOF_FD_VIRTUAL_8086);
     add_enum_value(attrs, "MERGE_386", LSOF_FD_MERGE_386);
     add_enum_value(attrs, "MMAP_DEVICE", LSOF_FD_MMAP_DEVICE);
     add_enum_value(attrs, "LIBRARY_REF", LSOF_FD_LIBRARY_REF);
