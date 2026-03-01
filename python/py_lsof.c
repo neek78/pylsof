@@ -1,8 +1,12 @@
+
+
+//#define Py_LIMITED_API 0x03060000
 #define PY_SSIZE_T_CLEAN
+#define Py_REF_DEBUG
+#include <Python.h>
 
 #include <stdio.h>
 #include <sys/types.h>
-#include <Python.h>
 
 #if defined(__linux__)
 #include <sys/sysmacros.h> // for major() / minor()
@@ -42,7 +46,12 @@ static void fill_str(PyObject* out, const char* key, const char* val) {
     if (val == NULL)
         return;
 
-    PyDict_SetItemString(out, key, PyUnicode_FromString(val));
+    PyObject* v = PyUnicode_FromString(val);
+    if (v != NULL) {
+        PyDict_SetItemString(out, key, v);
+    }
+
+    Py_XDECREF(v);
 }
 
 static PyObject* get_enum_value(const char* nm, int ft) {
@@ -64,13 +73,20 @@ static PyObject* get_fd_type_enum(enum lsof_fd_type ft) {
     return get_enum_value("__reverse_FdType", ft);
 }
 
+static PyObject* get_selection_enum(enum lsof_selection_type sel) {
+    return get_enum_value("__reverse_Selection", sel);
+}
+
 static void add_enum_value(PyObject* attrs, const char* name, int value) {
-    // FIXME: check for errors!
     PyObject* py_key = PyUnicode_FromString(name);
     PyObject* py_val = PyLong_FromLong(value);
-    PyObject_SetItem(attrs, py_key, py_val);
-    Py_DECREF(py_key);
-    Py_DECREF(py_val);
+
+    if (py_key != NULL && py_val != NULL) {
+        PyObject_SetItem(attrs, py_key, py_val);
+    }
+
+    Py_XDECREF(py_key);
+    Py_XDECREF(py_val);
 }
 
 static void create_enum(PyObject* module, const char* enum_name, 
@@ -108,7 +124,6 @@ static void create_enum(PyObject* module, const char* enum_name,
     int ret2 = PyObject_SetAttrString(module, buf, reverse);
     (void)ret2;
 
-    Py_DECREF(name);
     Py_DECREF(args);
     Py_DECREF(enum_mod);
     Py_DECREF(enum_type);
@@ -166,6 +181,7 @@ static int build_enum_lsof_fd_type(PyObject* module) {
     add_enum_value(attrs, "LIBRARY_REF", LSOF_FD_LIBRARY_REF);
     add_enum_value(attrs, "MMAP_UNKNOWN", LSOF_FD_MMAP_UNKNOWN);
     add_enum_value(attrs, "REGION_UNKNOWN", LSOF_FD_PREGION_UNKNOWN);
+
     create_enum(module, "FdType", attrs, LSOF_FD_PREGION_UNKNOWN);
     Py_DECREF(attrs);
 
@@ -304,10 +320,38 @@ static int build_enum_lsof_file_type(PyObject* module) {
     return 1;
 };
 
+static int build_enum_lsof_selection(PyObject* module) {
+    PyObject* attrs = PyDict_New();
+    if (attrs == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to allocate for enum lsof_selection");
+        return 0;
+    }
+
+    add_enum_value(attrs, "COMMAND", LSOF_SELECTION_COMMAND);
+    add_enum_value(attrs, "COMMAND_REGEX", LSOF_SELECTION_COMMAND_REGEX);
+    add_enum_value(attrs, "PATH", LSOF_SELECTION_PATH);
+    add_enum_value(attrs, "FILE_SYSTEM", LSOF_SELECTION_FILE_SYSTEM);
+    add_enum_value(attrs, "NETWORK_ADDRESS", LSOF_SELECTION_NETWORK_ADDRESS);
+    add_enum_value(attrs, "INTERNET", LSOF_SELECTION_INTERNET);
+    add_enum_value(attrs, "PROTOCOL_STATE", LSOF_SELECTION_PROTOCOL_STATE);
+    add_enum_value(attrs, "NFS", LSOF_SELECTION_NFS);
+    add_enum_value(attrs, "PID", LSOF_SELECTION_PID);
+    add_enum_value(attrs, "PGID", LSOF_SELECTION_PGID);
+    add_enum_value(attrs, "UID", LSOF_SELECTION_UID);
+    add_enum_value(attrs, "TASK", LSOF_SELECTION_TASK);
+    add_enum_value(attrs, "SOLARISZONE", LSOF_SELECTION_SOLARIS_ZONE);
+    add_enum_value(attrs, "SELINUX_CONTEXT", LSOF_SELECTION_SELINUX_CONTEXT);
+
+    create_enum(module, "Selection", attrs, LSOF_SELECTION_SELINUX_CONTEXT);
+    Py_DECREF(attrs);
+    return 1;
+};
+
 static int build_enums(PyObject* module) {
     return
         build_enum_lsof_lock_mode(module) && 
         build_enum_lsof_fd_type(module) &&
+        build_enum_lsof_selection(module) &&
         build_enum_lsof_file_type(module);
 }
 
@@ -318,8 +362,8 @@ static PyObject* decode_dev(uint64_t dev) {
         return NULL;
     }
 
-    PyDict_SetItemString(dict, "major", PyLong_FromUnsignedLong(major(dev)));
-    PyDict_SetItemString(dict, "minor", PyLong_FromUnsignedLong(minor(dev)));
+    PyDict_SetItemString(dict, "major", PyLong_FromUInt32(major(dev)));
+    PyDict_SetItemString(dict, "minor", PyLong_FromUInt32(minor(dev)));
     return dict;
 }
 
@@ -333,19 +377,19 @@ static void process_flags(struct lsof_file* f, PyObject* file) {
     };
 
     if(f->flags & LSOF_FILE_FLAG_SIZE_VALID) {
-        PyDict_SetItemString(file, "size", PyLong_FromUnsignedLongLong(f->size));
+        PyDict_SetItemString(file, "size", PyLong_FromUInt64(f->size));
     };
 
     if(f->flags & LSOF_FILE_FLAG_OFFSET_VALID) {
-        PyDict_SetItemString(file, "offset", PyLong_FromUnsignedLongLong(f->offset));
+        PyDict_SetItemString(file, "offset", PyLong_FromUInt64(f->offset));
     };
 
     if(f->flags & LSOF_FILE_FLAG_NUM_LINKS_VALID) {
-        PyDict_SetItemString(file, "num_links", PyLong_FromUnsignedLongLong(f->num_links));
+        PyDict_SetItemString(file, "num_links", PyLong_FromUInt64(f->num_links));
     };
 
     if(f->flags & LSOF_FILE_FLAG_INODE_VALID) {
-        PyDict_SetItemString(file, "inode", PyLong_FromUnsignedLongLong(f->inode));
+        PyDict_SetItemString(file, "inode", PyLong_FromUInt64(f->inode));
     }
 }
 
@@ -357,13 +401,13 @@ static void process_fd_type(struct lsof_file* f, PyObject* file) {
     switch(f->fd_type) {
         case LSOF_FD_NUMERIC:
             // fd_num is vaild
-            PyDict_SetItemString(file, "fd_num", PyLong_FromUnsignedLongLong(f->fd_num));
+            PyDict_SetItemString(file, "fd_num", PyLong_FromUInt64(f->fd_num));
             break;
 
         case LSOF_FD_UNKNOWN:
             // unknown file type - unknown_file_type_number should be populated
             PyDict_SetItemString(file, "unknown_file_type_number", 
-                    PyLong_FromUnsignedLong(f->unknown_file_type_number));
+                    PyLong_FromUInt32(f->unknown_file_type_number));
             break;
 
         default:
@@ -411,8 +455,9 @@ static PyObject* build_process(struct lsof_process* proc) {
     // FIXME: prealloc proc->num_files);
     PyObject* file_list = PyList_New(0);
 
-    // FIXME: might leak here
     if(ret == NULL || file_list == NULL) {
+        Py_XDECREF(ret);
+        Py_XDECREF(file_list);
         PyErr_Format(PyExc_MemoryError, "failed to allocate in build_process");
         return NULL;
     }
@@ -424,11 +469,10 @@ static PyObject* build_process(struct lsof_process* proc) {
         struct lsof_file* f = &proc->files[i];
         PyObject* fd = build_one_file(f);
         if (fd == NULL) {
-            Py_DECREF(ret);
-            Py_DECREF(file_list);
+            Py_CLEAR(ret);
+            Py_CLEAR(file_list);
             return NULL;
         }
-
         PyList_Append(file_list, fd);
     }
 
@@ -436,24 +480,24 @@ static PyObject* build_process(struct lsof_process* proc) {
     return ret;
 }
 
-static PyObject* grind_results(ContextObject *self, struct lsof_result* result) {
+static PyObject* grind_processes(ContextObject *self, struct lsof_result* result) {
     assert(result);
 
     // FIXME: prealloc proc->num_files);
     //result->num_processes);
     PyObject* ret = PyList_New(0);
-    if(ret == NULL) {
-        PyErr_Format(PyExc_MemoryError, "failed to allocate a list in grind_results");
+    if (ret == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to allocate list in grind_results");
         return NULL;
     }
 
-    for(unsigned int j = 0; j < result->num_processes; j++) {
+    for (unsigned int j = 0; j < result->num_processes; j++) {
         struct lsof_process* proc = &result->processes[j];
 
         PyObject* proc_dict = build_process(proc);
 
         if(proc_dict == NULL) {
-            Py_DECREF(ret);
+            Py_CLEAR(ret);
             return NULL;
         }
 
@@ -463,19 +507,93 @@ static PyObject* grind_results(ContextObject *self, struct lsof_result* result) 
     return ret;
 }
 
+static PyObject* build_selection(const struct lsof_selection* sel) {
+    PyObject* ret = PyDict_New();
+    if (ret == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to allocate dict in build_selection");
+        return NULL;
+    }
+
+    PyDict_SetItemString(ret, "found", sel->found == 0 ? Py_False : Py_True);
+    PyDict_SetItemString(ret, "type", get_selection_enum(sel->type));
+
+    switch(sel->type) {
+        case LSOF_SELECTION_COMMAND:
+            fill_str(ret, "command", sel->string); break;
+        case LSOF_SELECTION_COMMAND_REGEX:
+            fill_str(ret, "command_regex", sel->string); break;
+        case LSOF_SELECTION_PID:
+            PyDict_SetItemString(ret, "pid", PyLong_FromInt64(sel->integer)); break;
+        case LSOF_SELECTION_PGID:
+            PyDict_SetItemString(ret, "pgid", PyLong_FromInt64(sel->integer)); break;
+        case LSOF_SELECTION_UID:
+            PyDict_SetItemString(ret, "uid", PyLong_FromInt64(sel->integer)); break;
+            break;
+        case LSOF_SELECTION_PATH:
+        case LSOF_SELECTION_FILE_SYSTEM:
+        case LSOF_SELECTION_NETWORK_ADDRESS:
+        case LSOF_SELECTION_PROTOCOL_STATE:
+        case LSOF_SELECTION_INTERNET:
+        case LSOF_SELECTION_NFS:
+        case LSOF_SELECTION_TASK:
+        case LSOF_SELECTION_SOLARIS_ZONE:
+        case LSOF_SELECTION_SELINUX_CONTEXT:
+            // These types don't appear to be implemented yet
+            break;
+    };
+    return ret;
+}
+
+static PyObject* grind_selections(ContextObject *self, struct lsof_result* result) {
+    assert(result);
+
+    // FIXME: prealloc proc->num_selectors);
+    //result->num_processes);
+    PyObject* ret = PyList_New(0);
+    if (ret == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to allocate list in grind_selectors");
+        return NULL;
+    }
+
+    for (unsigned int i = 0; i < result->num_selections; i++) {
+        struct lsof_selection *sel = &result->selections[i];
+        PyObject* sel_dict = build_selection(sel);
+
+        if(sel_dict == NULL) {
+            Py_CLEAR(ret);
+            return NULL;
+        }
+
+        PyList_Append(ret, sel_dict);
+    }
+
+    return ret;
+}
+
 static PyObject* context_gather(ContextObject *self, PyObject *args) {
-    PyObject* ret = NULL;
     struct lsof_result *result = NULL;
     enum lsof_error err = lsof_gather(self->ctx, &result);
+
+    PyObject* processes = NULL;
+    PyObject* selections = NULL;
 
     if (err != LSOF_SUCCESS) {
         PyErr_Format(PyExc_RuntimeError, "lsof_gather failed, err %d", err);
     } else {
-        ret = grind_results(self, result);
+        processes = grind_processes(self, result);
+        selections = grind_selections(self, result);
+    }
+
+    // FIXME should we call this on error cases?
+    lsof_free_result(result);
+    
+    if (processes == NULL || selections == NULL) {
+        Py_XDECREF(processes);
+        Py_XDECREF(selections);
+        return NULL;
     }
     
-    lsof_free_result(result);
-    return ret;
+    return PyTuple_Pack(2, processes, selections);
 }
 
 #if 0

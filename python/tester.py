@@ -7,10 +7,11 @@ tracemalloc.start()
 
 import time
 import os
-import lsof
-import IPython
-import json
+#import IPython
+#import json
 import pprint 
+
+import lsof
 
 f=open("compile_commands.json", mode="r")
 
@@ -36,9 +37,9 @@ def doit():
 
     print("begin")
     pprint.pp(r)
-    for i in r:
-        print(i)
-        print()
 
-IPython.embed()
+#IPython.embed()
+doit()
+
 print("done2")
+tracemalloc.stop()
