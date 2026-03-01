@@ -27,18 +27,18 @@ f.close()
 #print("sleeping")
 #time.sleep(10000)
 
-print("context...")
-c = lsof.context()
-c.select_pid(os.getpid())
-print("gather...")
-r = c.gather()
+def doit():
+    print("context...")
+    c = lsof.context()
+    c.select_pid(os.getpid())
+    print("gather...")
+    r = c.gather()
 
-print("begin")
-#print(json.dumps(r, sort_keys=True, indent=4))
-pprint.pp(r)
-#for i in r:
-#    print(i)
-#    print()
-#    pass
-#IPython.embed()
+    print("begin")
+    pprint.pp(r)
+    for i in r:
+        print(i)
+        print()
+
+IPython.embed()
 print("done2")

@@ -12,10 +12,6 @@
 
 typedef struct {
     PyObject_HEAD
-} ResultsObject;
-
-typedef struct {
-    PyObject_HEAD
     struct lsof_context* ctx;
 } ContextObject;
 
@@ -26,15 +22,18 @@ static PyMethodDef lsof_methods[] = {
 
 static struct PyModuleDef lsof_module = {
     PyModuleDef_HEAD_INIT,
-    "lsof",
-    "description.",
-    -1,
-    lsof_methods,
-    NULL,
-    NULL,
-    NULL,
-    NULL,
+    "lsof",         // m_name
+    "description.", // m_doc
+    -1,             // m_size
+    lsof_methods,   // m_methods
+    NULL,           // m_slots
+    NULL,           // m_traverse
+    NULL,           // m_clear
+    NULL,           // m_free
 };
+
+static int context_init(ContextObject *self, PyObject *args, PyObject *kwds);
+static void context_dealloc(ContextObject *self);
 
 // put an optionally-NULL string in a dictionary, if it's not NULL
 static void fill_str(PyObject* out, const char* key, const char* val) {
@@ -45,9 +44,6 @@ static void fill_str(PyObject* out, const char* key, const char* val) {
 
     PyDict_SetItemString(out, key, PyUnicode_FromString(val));
 }
-
-static int context_init(ContextObject *self, PyObject *args, PyObject *kwds);
-static void context_dealloc(ContextObject *self);
 
 static PyObject* get_enum_value(const char* nm, int ft) {
     PyObject* module = PyState_FindModule(&lsof_module);
@@ -410,7 +406,7 @@ static void fill_process_particulars(struct lsof_process* proc, PyObject* out) {
 }
 
 static PyObject* build_process(struct lsof_process* proc) {
-    printf("build_process %p\n",proc);
+    //printf("build_process %p\n",proc);
     PyObject* ret = PyDict_New();
     // FIXME: prealloc proc->num_files);
     PyObject* file_list = PyList_New(0);
@@ -482,17 +478,105 @@ static PyObject* context_gather(ContextObject *self, PyObject *args) {
     return ret;
 }
 
+#if 0
+enum lsof_error lsof_avoid_blocking(struct lsof_context *ctx, int avoid);
+enum lsof_error lsof_avoid_forking(struct lsof_context *ctx, int avoid);
+#endif 
+
+static PyObject* context_select_process(ContextObject *self, PyObject *args) {
+    char* command = NULL;
+    // FIXME: add exclude params
+    if (!PyArg_ParseTuple(args, "s", &command))
+        return NULL;
+
+    // FIXME: add exclude params
+    enum lsof_error err = lsof_select_process(self->ctx, command, 0);
+    if (err != LSOF_SUCCESS) {
+        PyErr_Format(PyExc_RuntimeError, "lsof_select_process failed, err %d", err);
+    }
+
+    Py_RETURN_NONE;
+}
+
+static PyObject* context_select_process_regex(ContextObject *self, PyObject *args) {
+    char* command_regex = NULL;
+    // FIXME: add exclude params
+    if (!PyArg_ParseTuple(args, "s", &command_regex))
+        return NULL;
+
+    enum lsof_error err = lsof_select_process_regex(self->ctx, command_regex);
+    if (err != LSOF_SUCCESS) {
+        PyErr_Format(PyExc_RuntimeError, "lsof_select_process_regex failed, err %d", err);
+    }
+
+    Py_RETURN_NONE;
+}
+
+static PyObject* context_select_login(ContextObject *self, PyObject *args) {
+    char* login = NULL;
+    // FIXME: add exclude params
+    if (!PyArg_ParseTuple(args, "s", &login))
+        return NULL;
+
+    // FIXME: add exclude params
+    enum lsof_error err = lsof_select_login(self->ctx, login, 0);
+    if (err != LSOF_SUCCESS) {
+        PyErr_Format(PyExc_RuntimeError, "lsof_select_login failed, err %d", err);
+    }
+
+    Py_RETURN_NONE;
+}
+
 static PyObject* context_select_pid(ContextObject *self, PyObject *args) {
     pid_t pid;
 
+    // FIXME: add exclude params
     if (!PyArg_ParseTuple(args, _Py_PARSE_PID, &pid))
         return NULL;
-
-    printf("select_pid %d\n",pid);
 
     enum lsof_error err = lsof_select_pid(self->ctx, pid, 0);
     if (err != LSOF_SUCCESS) {
         PyErr_Format(PyExc_RuntimeError, "lsof_select_pid failed, err %d", err);
+    }
+
+    Py_RETURN_NONE;
+}
+
+static PyObject* context_select_pgid(ContextObject *self, PyObject *args) {
+    pid_t pgid;
+
+    // FIXME: add exclude params
+    if (!PyArg_ParseTuple(args, _Py_PARSE_PID, &pgid))
+        return NULL;
+
+    enum lsof_error err = lsof_select_pid(self->ctx, pgid, 0);
+    if (err != LSOF_SUCCESS) {
+        PyErr_Format(PyExc_RuntimeError, "lsof_select_pgid failed, err %d", err);
+    }
+
+    Py_RETURN_NONE;
+}
+
+static PyObject* context_select_uid(ContextObject *self, PyObject *args) {
+    uid_t uid;
+
+    // FIXME: add exclude params
+    if (!PyArg_ParseTuple(args, _Py_PARSE_PID, &uid))
+        return NULL;
+
+    enum lsof_error err = lsof_select_uid(self->ctx, uid, 0);
+    if (err != LSOF_SUCCESS) {
+        PyErr_Format(PyExc_RuntimeError, "lsof_select_uid failed, err %d", err);
+    }
+
+    Py_RETURN_NONE;
+}
+
+static PyObject* context_logic_and(ContextObject *self, PyObject *args) {
+    enum lsof_error err = lsof_logic_and(self->ctx);
+
+    if (err != LSOF_SUCCESS) {
+        PyErr_Format(PyExc_RuntimeError, "lsof_logic_and failed, err %d", err);
     }
 
     Py_RETURN_NONE;
@@ -504,18 +588,24 @@ static PyMemberDef context_members[] = {
 
 static PyMethodDef context_methods[] = {
     {"select_pid", (PyCFunction) context_select_pid, METH_VARARGS, "select_pid desc"},
+    {"select_pgid", (PyCFunction) context_select_pgid, METH_VARARGS, "select_pgid desc"},
+    {"select_uid", (PyCFunction) context_select_uid, METH_VARARGS, "select_uid desc"},
+    {"select_process", (PyCFunction) context_select_process, METH_VARARGS, "select_process desc"},
+    {"select_process_regex", (PyCFunction) context_select_process_regex, METH_VARARGS, 
+        "select_process_regex desc"},
+    {"select_login", (PyCFunction) context_select_login, METH_VARARGS, "select_login desc"},
+    {"logic_and", (PyCFunction) context_logic_and, METH_NOARGS, "logic_and desc"},
     {"gather", (PyCFunction) context_gather , METH_NOARGS, "gather desc"},
     {NULL}
 };
 
-PyTypeObject ContextType = {
+static PyTypeObject ContextType = {
     PyVarObject_HEAD_INIT(NULL, 0)
     .tp_name = "Context",
     .tp_doc = "lsof context",
     .tp_basicsize = sizeof(ContextObject),
     .tp_itemsize = 0,
     .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HEAPTYPE,
-    //.tp_new = context_new,
     .tp_init = (initproc) context_init,
     .tp_dealloc = (destructor) context_dealloc,
     .tp_members = context_members,
@@ -530,12 +620,12 @@ static int context_init(ContextObject *self, PyObject *args, PyObject *kwds)
         return -1;
     }
     self->ctx = ctx;
-    printf("context init self %p ctx %p\n", self, self->ctx);
+    //printf("context init self %p ctx %p\n", self, self->ctx);
     return 0;
 }
 
 static void context_dealloc(ContextObject *self){ 
-    printf("context destructor self %p ctx %p\n", self, self->ctx);
+    //printf("context destructor self %p ctx %p\n", self, self->ctx);
     lsof_destroy(self->ctx);
 }
 
