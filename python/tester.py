@@ -15,7 +15,8 @@ import lsof
 
 f=open("compile_commands.json", mode="r")
 
-print("Mypid is ", os.getpid())
+pid = 16761
+
 print("module is ", lsof.__file__)
 #res = lsof.list_one_process()
 
@@ -31,12 +32,15 @@ f.close()
 def doit():
     print("context...")
     c = lsof.context()
-    c.select_pid(os.getpid())
+    c.select_pid(pid)
     print("gather...")
     r = c.gather()
 
     print("begin")
     pprint.pp(r)
+    #for i in r:
+    #    print(i)
+    #   print()
 
 #IPython.embed()
 doit()

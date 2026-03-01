@@ -39,6 +39,14 @@ static struct PyModuleDef lsof_module = {
 static int context_init(ContextObject *self, PyObject *args, PyObject *kwds);
 static void context_dealloc(ContextObject *self);
 
+// steal the item value and place it in dict[key]
+void dict_steal_item(PyObject* dict, const char* key, PyObject* value) {
+    if (value == NULL)
+        return;
+    PyDict_SetItemString(dict, key, value);
+    Py_DECREF(value);
+}
+
 // put an optionally-NULL string in a dictionary, if it's not NULL
 static void fill_str(PyObject* out, const char* key, const char* val) {
     assert(out != NULL);
@@ -50,7 +58,6 @@ static void fill_str(PyObject* out, const char* key, const char* val) {
     if (v != NULL) {
         PyDict_SetItemString(out, key, v);
     }
-
     Py_XDECREF(v);
 }
 
@@ -362,34 +369,34 @@ static PyObject* decode_dev(uint64_t dev) {
         return NULL;
     }
 
-    PyDict_SetItemString(dict, "major", PyLong_FromUInt32(major(dev)));
-    PyDict_SetItemString(dict, "minor", PyLong_FromUInt32(minor(dev)));
+    dict_steal_item(dict, "major", PyLong_FromUInt32(major(dev)));
+    dict_steal_item(dict, "minor", PyLong_FromUInt32(minor(dev)));
     return dict;
 }
 
 static void process_flags(struct lsof_file* f, PyObject* file) {
     if(f->flags & LSOF_FILE_FLAG_DEV_VALID) {
-        PyDict_SetItemString(file, "dev", decode_dev(f->dev));
+        dict_steal_item(file, "dev", decode_dev(f->dev));
     };
 
     if(f->flags & LSOF_FILE_FLAG_RDEV_VALID) {
-        PyDict_SetItemString(file, "rdev", decode_dev(f->rdev));
+        dict_steal_item(file, "rdev", decode_dev(f->rdev));
     };
 
     if(f->flags & LSOF_FILE_FLAG_SIZE_VALID) {
-        PyDict_SetItemString(file, "size", PyLong_FromUInt64(f->size));
+        dict_steal_item(file, "size", PyLong_FromUInt64(f->size));
     };
 
     if(f->flags & LSOF_FILE_FLAG_OFFSET_VALID) {
-        PyDict_SetItemString(file, "offset", PyLong_FromUInt64(f->offset));
+        dict_steal_item(file, "offset", PyLong_FromUInt64(f->offset));
     };
 
     if(f->flags & LSOF_FILE_FLAG_NUM_LINKS_VALID) {
-        PyDict_SetItemString(file, "num_links", PyLong_FromUInt64(f->num_links));
+        dict_steal_item(file, "num_links", PyLong_FromUInt64(f->num_links));
     };
 
     if(f->flags & LSOF_FILE_FLAG_INODE_VALID) {
-        PyDict_SetItemString(file, "inode", PyLong_FromUInt64(f->inode));
+        dict_steal_item(file, "inode", PyLong_FromUInt64(f->inode));
     }
 }
 
@@ -401,12 +408,12 @@ static void process_fd_type(struct lsof_file* f, PyObject* file) {
     switch(f->fd_type) {
         case LSOF_FD_NUMERIC:
             // fd_num is vaild
-            PyDict_SetItemString(file, "fd_num", PyLong_FromUInt64(f->fd_num));
+            dict_steal_item(file, "fd_num", PyLong_FromUInt64(f->fd_num));
             break;
 
         case LSOF_FD_UNKNOWN:
             // unknown file type - unknown_file_type_number should be populated
-            PyDict_SetItemString(file, "unknown_file_type_number", 
+            dict_steal_item(file, "unknown_file_type_number", 
                     PyLong_FromUInt32(f->unknown_file_type_number));
             break;
 
@@ -442,15 +449,14 @@ static void fill_process_particulars(struct lsof_process* proc, PyObject* out) {
     fill_str(out, "task_cmd", proc->task_cmd);
     fill_str(out, "solaris_zone", proc->solaris_zone);
     fill_str(out, "selinux_context", proc->selinux_context);
-    PyDict_SetItemString(out, "pid", PyLong_FromUnsignedLong(proc->pid));
-    PyDict_SetItemString(out, "tid", PyLong_FromUnsignedLong(proc->tid));
-    PyDict_SetItemString(out, "pgid", PyLong_FromUnsignedLong(proc->pgid));
-    PyDict_SetItemString(out, "ppid", PyLong_FromUnsignedLong(proc->ppid));
-    PyDict_SetItemString(out, "uid", PyLong_FromUnsignedLong(proc->uid));
+    dict_steal_item(out, "pid", PyLong_FromUnsignedLong(proc->pid));
+    dict_steal_item(out, "tid", PyLong_FromUnsignedLong(proc->tid));
+    dict_steal_item(out, "pgid", PyLong_FromUnsignedLong(proc->pgid));
+    dict_steal_item(out, "ppid", PyLong_FromUnsignedLong(proc->ppid));
+    dict_steal_item(out, "uid", PyLong_FromUnsignedLong(proc->uid));
 }
 
 static PyObject* build_process(struct lsof_process* proc) {
-    //printf("build_process %p\n",proc);
     PyObject* ret = PyDict_New();
     // FIXME: prealloc proc->num_files);
     PyObject* file_list = PyList_New(0);
@@ -523,11 +529,11 @@ static PyObject* build_selection(const struct lsof_selection* sel) {
         case LSOF_SELECTION_COMMAND_REGEX:
             fill_str(ret, "command_regex", sel->string); break;
         case LSOF_SELECTION_PID:
-            PyDict_SetItemString(ret, "pid", PyLong_FromInt64(sel->integer)); break;
+            dict_steal_item(ret, "pid", PyLong_FromInt64(sel->integer)); break;
         case LSOF_SELECTION_PGID:
-            PyDict_SetItemString(ret, "pgid", PyLong_FromInt64(sel->integer)); break;
+            dict_steal_item(ret, "pgid", PyLong_FromInt64(sel->integer)); break;
         case LSOF_SELECTION_UID:
-            PyDict_SetItemString(ret, "uid", PyLong_FromInt64(sel->integer)); break;
+            dict_steal_item(ret, "uid", PyLong_FromInt64(sel->integer)); break;
             break;
         case LSOF_SELECTION_PATH:
         case LSOF_SELECTION_FILE_SYSTEM:
