@@ -76,6 +76,10 @@ static PyObject* get_enum_value(const char* nm, int ft) {
     return val;
 }
 
+static PyObject* get_file_access_mode(enum lsof_file_access_mode am) {
+    return get_enum_value("__reverse_FileAccessMode", am);
+}
+
 static PyObject* get_lock_mode_enum(enum lsof_lock_mode lm) {
     return get_enum_value("__reverse_LockMode", lm);
 }
@@ -362,12 +366,30 @@ static int build_enum_lsof_selection(PyObject* module) {
     return 1;
 };
 
+static int build_enum_lsof_file_access_mode(PyObject* module) {
+    PyObject* attrs = PyDict_New();
+    if (attrs == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to allocate for enum lsof_file_access_mode");
+        return 0;
+    }
+
+    add_enum_value(attrs, "NONE", LSOF_FILE_ACCESS_NONE);
+    add_enum_value(attrs, "READ", LSOF_FILE_ACCESS_READ);
+    add_enum_value(attrs, "WRITE", LSOF_FILE_ACCESS_WRITE);
+    add_enum_value(attrs, "READ_WRITE", LSOF_FILE_ACCESS_READ_WRITE);
+
+    create_enum(module, "FileAccessMode", attrs, LSOF_FILE_ACCESS_READ_WRITE);
+    Py_DECREF(attrs);
+    return 1;
+};
+
 static int build_enums(PyObject* module) {
     return
         build_enum_lsof_lock_mode(module) && 
         build_enum_lsof_fd_type(module) &&
         build_enum_lsof_selection(module) &&
-        build_enum_lsof_file_type(module);
+        build_enum_lsof_file_type(module) &&
+        build_enum_lsof_file_access_mode(module);
 }
 
 static PyObject* decode_dev(uint64_t dev) {
@@ -445,9 +467,7 @@ static PyObject* build_one_file(struct lsof_file* f) {
 
     PyDict_SetItemString(fd, "file_type", get_file_type_enum(f->file_type));
     PyDict_SetItemString(fd, "lock", get_lock_mode_enum(f->lock));
-
-    // FIXME: convert to enum
-    PyDict_SetItemString(fd, "access", PyLong_FromUnsignedLong(f->access));
+    PyDict_SetItemString(fd, "access", get_file_access_mode(f->access));
 
     return fd;
 }
