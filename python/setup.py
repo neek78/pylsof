@@ -62,8 +62,6 @@ DEV_DEPS = TEST_DEPS + [
 # building the extension.
 macros = []
 
-sources = ['py_lsof.c']
-
 # Py_LIMITED_API lets us create a single wheel which works with multiple
 # python versions, including unreleased ones.
 if setuptools and CP36_PLUS and (MACOS or LINUX) and not Py_GIL_DISABLED:
@@ -80,7 +78,7 @@ def has_python_h():
 
 lsof = Extension(
     "lsof",
-    sources=["py_lsof.c"],
+    sources=["_lsof.c"],
     library_dirs=['../lib'],
     libraries=["lsof"],
     extra_compile_args=['-g','-O0'],
