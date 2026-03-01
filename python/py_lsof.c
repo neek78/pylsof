@@ -167,7 +167,7 @@ static int build_enum_lsof_lock_mode(PyObject* module) {
     add_enum_value(attrs, "SCO_PARTIAL", LSOF_LOCK_SCO_PARTIAL);
     add_enum_value(attrs, "SCO_FULL", LSOF_LOCK_SCO_FULL);
 
-    create_enum(module, "LockMode", attrs, LSOF_LOCK_SCO_FULL);
+    create_enum(module, "LockMode", attrs, _LSOF_LOCK_MAX);
     Py_DECREF(attrs);
     return 1;
 };
@@ -199,7 +199,7 @@ static int build_enum_lsof_fd_type(PyObject* module) {
     add_enum_value(attrs, "MMAP_DEVICE", LSOF_FD_MMAP_DEVICE);
     add_enum_value(attrs, "LIBRARY_REF", LSOF_FD_LIBRARY_REF);
     add_enum_value(attrs, "MMAP_UNKNOWN", LSOF_FD_MMAP_UNKNOWN);
-    add_enum_value(attrs, "REGION_UNKNOWN", LSOF_FD_PREGION_UNKNOWN);
+    add_enum_value(attrs, "REGION_UNKNOWN", _LSOF_FD_MAX);
 
     create_enum(module, "FdType", attrs, LSOF_FD_PREGION_UNKNOWN);
     Py_DECREF(attrs);
@@ -336,7 +336,7 @@ static int build_enum_lsof_file_type(PyObject* module) {
     add_enum_value(attrs, "VNODE_VDOOR", LSOF_FILE_VNODE_VDOOR);
     add_enum_value(attrs, "VNODE_VPORT", LSOF_FILE_VNODE_VPORT);
 
-    create_enum(module, "FileType", attrs, LSOF_FILE_VNODE_VPORT);
+    create_enum(module, "FileType", attrs, _LSOF_FILE_MAX);
     Py_DECREF(attrs);
     return 1;
 };
@@ -363,7 +363,7 @@ static int build_enum_lsof_selection(PyObject* module) {
     add_enum_value(attrs, "SOLARISZONE", LSOF_SELECTION_SOLARIS_ZONE);
     add_enum_value(attrs, "SELINUX_CONTEXT", LSOF_SELECTION_SELINUX_CONTEXT);
 
-    create_enum(module, "Selection", attrs, LSOF_SELECTION_SELINUX_CONTEXT);
+    create_enum(module, "Selection", attrs, _LSOF_SELECTION_MAX);
     Py_DECREF(attrs);
     return 1;
 };

@@ -53,6 +53,8 @@ enum lsof_file_access_mode {
     LSOF_FILE_ACCESS_WRITE = 2, /**< Write */
     LSOF_FILE_ACCESS_READ_WRITE =
         LSOF_FILE_ACCESS_READ | LSOF_FILE_ACCESS_WRITE, /**< Read and write */
+
+    _LSOF_FILE_ACCESS_MAX = LSOF_FILE_ACCESS_READ_WRITE 
 };
 
 /** File lock mode */
@@ -67,6 +69,8 @@ enum lsof_lock_mode {
     LSOF_LOCK_SOLARIS_NFS,   /**< Solaris NFS lock */
     LSOF_LOCK_SCO_PARTIAL,   /**< SCO OpenServer lock on part of the file */
     LSOF_LOCK_SCO_FULL,      /**< SCO OpenServer lock on the entire file */
+
+    _LSOF_LOCK_MAX = LSOF_LOCK_SCO_FULL
 };
 
 /** File descriptor type */
@@ -92,6 +96,8 @@ enum lsof_fd_type {
     LSOF_FD_LIBRARY_REF,     /**< Library references */
     LSOF_FD_MMAP_UNKNOWN,    /**< Unknown memory-mapped file */
     LSOF_FD_PREGION_UNKNOWN, /**< Unknown HP-UX pregion */
+
+    _LSOF_FD_MAX = LSOF_FD_PREGION_UNKNOWN
 };
 
 /** File type */
@@ -230,6 +236,8 @@ enum lsof_file_type {
     LSOF_FILE_VNODE_VUNNAMED, /**< The vnode represents an unnamed file */
     LSOF_FILE_VNODE_VDOOR,    /**< The vnode represents a door */
     LSOF_FILE_VNODE_VPORT,    /**< The vnode represents a port */
+
+    _LSOF_FILE_MAX = LSOF_FILE_VNODE_VPORT
 };
 
 /** @struct lsof_context
@@ -356,6 +364,8 @@ enum lsof_selection_type {
     LSOF_SELECTION_TASK,            /**< select by tasks */
     LSOF_SELECTION_SOLARIS_ZONE,    /**< select by Solaris zones */
     LSOF_SELECTION_SELINUX_CONTEXT, /**< select by SELinux context */
+
+    _LSOF_SELECTION_MAX = LSOF_SELECTION_SELINUX_CONTEXT
 };
 
 /** Report selection status */
