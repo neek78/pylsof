@@ -1,4 +1,13 @@
 
+/* TODO
+ * - avoid forking/blocking as properties
+ * - exclude param
+ * - select lnk objects smartly
+ * - last enum
+ *   two phase init?
+ *   shift reverse enum oookup to private dict
+ *   rewrite create_enum
+ */
 
 //#define Py_LIMITED_API 0x03060000
 #define PY_SSIZE_T_CLEAN
@@ -20,7 +29,6 @@ typedef struct {
 } ContextObject;
 
 static PyMethodDef lsof_methods[] = {
-//    {"list_one_process", list_one_process, METH_NOARGS, "list open files for one process."},
     {NULL, NULL, 0, NULL}
 };
 
@@ -458,8 +466,7 @@ static void fill_process_particulars(struct lsof_process* proc, PyObject* out) {
 
 static PyObject* build_process(struct lsof_process* proc) {
     PyObject* ret = PyDict_New();
-    // FIXME: prealloc proc->num_files);
-    PyObject* file_list = PyList_New(0);
+    PyObject* file_list = PyList_New(proc->num_files);
 
     if(ret == NULL || file_list == NULL) {
         Py_XDECREF(ret);
@@ -475,11 +482,11 @@ static PyObject* build_process(struct lsof_process* proc) {
         struct lsof_file* f = &proc->files[i];
         PyObject* fd = build_one_file(f);
         if (fd == NULL) {
-            Py_CLEAR(ret);
             Py_CLEAR(file_list);
+            Py_CLEAR(ret);
             return NULL;
         }
-        PyList_Append(file_list, fd);
+        PyList_SetItem(file_list, i, fd);
     }
 
     PyDict_SetItemString(ret, "files", file_list);
@@ -489,16 +496,14 @@ static PyObject* build_process(struct lsof_process* proc) {
 static PyObject* grind_processes(ContextObject *self, struct lsof_result* result) {
     assert(result);
 
-    // FIXME: prealloc proc->num_files);
-    //result->num_processes);
-    PyObject* ret = PyList_New(0);
+    PyObject* ret = PyList_New(result->num_processes);
     if (ret == NULL) {
         PyErr_Format(PyExc_MemoryError, "failed to allocate list in grind_results");
         return NULL;
     }
 
-    for (unsigned int j = 0; j < result->num_processes; j++) {
-        struct lsof_process* proc = &result->processes[j];
+    for (unsigned int i = 0; i < result->num_processes; i++) {
+        struct lsof_process* proc = &result->processes[i];
 
         PyObject* proc_dict = build_process(proc);
 
@@ -507,7 +512,7 @@ static PyObject* grind_processes(ContextObject *self, struct lsof_result* result
             return NULL;
         }
 
-        PyList_Append(ret, proc_dict);
+        PyList_SetItem(ret, i, proc_dict);
     }
 
     return ret;
@@ -553,9 +558,7 @@ static PyObject* build_selection(const struct lsof_selection* sel) {
 static PyObject* grind_selections(ContextObject *self, struct lsof_result* result) {
     assert(result);
 
-    // FIXME: prealloc proc->num_selectors);
-    //result->num_processes);
-    PyObject* ret = PyList_New(0);
+    PyObject* ret = PyList_New(result->num_selections);
     if (ret == NULL) {
         PyErr_Format(PyExc_MemoryError, "failed to allocate list in grind_selectors");
         return NULL;
@@ -570,7 +573,7 @@ static PyObject* grind_selections(ContextObject *self, struct lsof_result* resul
             return NULL;
         }
 
-        PyList_Append(ret, sel_dict);
+        PyList_SetItem(ret, i, sel_dict);
     }
 
     return ret;
@@ -591,7 +594,10 @@ static PyObject* context_gather(ContextObject *self, PyObject *args) {
     }
 
     // FIXME should we call this on error cases?
-    lsof_free_result(result);
+    // lsof_free_result doesn't like NULL
+    if (result != NULL) {
+        lsof_free_result(result);
+    }
     
     if (processes == NULL || selections == NULL) {
         Py_XDECREF(processes);
@@ -750,6 +756,7 @@ static int context_init(ContextObject *self, PyObject *args, PyObject *kwds)
 
 static void context_dealloc(ContextObject *self){ 
     //printf("context destructor self %p ctx %p\n", self, self->ctx);
+    // lsof_destroy handles NULL ptr fine
     lsof_destroy(self->ctx);
 }
 
