@@ -318,7 +318,9 @@ static int build_enum_lsof_file_type(PyObject* module) {
     add_enum_value(attrs, "SCO_UNKNOWN", LSOF_FILE_SCO_UNKNOWN);
     add_enum_value(attrs, "SCO_SEMA", LSOF_FILE_SCO_SEMA);
     add_enum_value(attrs, "SCO_SHARED", LSOF_FILE_SCO_SHARED);
-    add_enum_value(attrs, "UNSUPPORTED", LSOF_FILE_UNSUPPORTED);;
+    add_enum_value(attrs, "NPOLICY", LSOF_FILE_NPOLICY);
+    add_enum_value(attrs, "UNSUPPORTED", LSOF_FILE_UNSUPPORTED);
+
     add_enum_value(attrs, "VNODE_VNON", LSOF_FILE_VNODE_VNON);
     add_enum_value(attrs, "VNODE_VREG", LSOF_FILE_VNODE_VREG);
     add_enum_value(attrs, "VNODE_VDIR", LSOF_FILE_VNODE_VDIR);
