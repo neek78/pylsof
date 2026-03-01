@@ -3,7 +3,6 @@
  * - avoid forking/blocking as properties
  * - exclude param
  * - select lnk objects smartly
- * - last enum
  *   two phase init?
  *   shift reverse enum oookup to private dict
  *   rewrite create_enum
