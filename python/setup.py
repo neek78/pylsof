@@ -78,7 +78,7 @@ def has_python_h():
 
 lsof = Extension(
     "lsof",
-    sources=["_lsof.c"],
+    sources=["lsof.c"],
     library_dirs=['../lib'],
     libraries=["lsof"],
     extra_compile_args=['-g','-O0'],
