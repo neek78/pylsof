@@ -400,8 +400,8 @@ static PyObject* decode_dev(uint64_t dev) {
         return NULL;
     }
 
-    dict_steal_item(dict, "major", PyLong_FromUInt32(major(dev)));
-    dict_steal_item(dict, "minor", PyLong_FromUInt32(minor(dev)));
+    dict_steal_item(dict, "major", PyLong_FromUnsignedLong(major(dev)));
+    dict_steal_item(dict, "minor", PyLong_FromUnsignedLong(minor(dev)));
     return dict;
 }
 
@@ -415,19 +415,19 @@ static void process_flags(struct lsof_file* f, PyObject* file) {
     };
 
     if(f->flags & LSOF_FILE_FLAG_SIZE_VALID) {
-        dict_steal_item(file, "size", PyLong_FromUInt64(f->size));
+        dict_steal_item(file, "size", PyLong_FromUnsignedLongLong(f->size));
     };
 
     if(f->flags & LSOF_FILE_FLAG_OFFSET_VALID) {
-        dict_steal_item(file, "offset", PyLong_FromUInt64(f->offset));
+        dict_steal_item(file, "offset", PyLong_FromUnsignedLongLong(f->offset));
     };
 
     if(f->flags & LSOF_FILE_FLAG_NUM_LINKS_VALID) {
-        dict_steal_item(file, "num_links", PyLong_FromUInt64(f->num_links));
+        dict_steal_item(file, "num_links", PyLong_FromUnsignedLongLong(f->num_links));
     };
 
     if(f->flags & LSOF_FILE_FLAG_INODE_VALID) {
-        dict_steal_item(file, "inode", PyLong_FromUInt64(f->inode));
+        dict_steal_item(file, "inode", PyLong_FromUnsignedLongLong(f->inode));
     }
 }
 
@@ -439,13 +439,13 @@ static void process_fd_type(struct lsof_file* f, PyObject* file) {
     switch(f->fd_type) {
         case LSOF_FD_NUMERIC:
             // fd_num is vaild
-            dict_steal_item(file, "fd_num", PyLong_FromUInt64(f->fd_num));
+            dict_steal_item(file, "fd_num", PyLong_FromUnsignedLongLong(f->fd_num));
             break;
 
         case LSOF_FD_UNKNOWN:
             // unknown file type - unknown_file_type_number should be populated
             dict_steal_item(file, "unknown_file_type_number", 
-                    PyLong_FromUInt32(f->unknown_file_type_number));
+                    PyLong_FromUnsignedLong(f->unknown_file_type_number));
             break;
 
         default:
@@ -555,11 +555,11 @@ static PyObject* build_selection(const struct lsof_selection* sel) {
         case LSOF_SELECTION_COMMAND_REGEX:
             fill_str(ret, "command_regex", sel->string); break;
         case LSOF_SELECTION_PID:
-            dict_steal_item(ret, "pid", PyLong_FromInt64(sel->integer)); break;
+            dict_steal_item(ret, "pid", PyLong_FromUnsignedLongLong(sel->integer)); break;
         case LSOF_SELECTION_PGID:
-            dict_steal_item(ret, "pgid", PyLong_FromInt64(sel->integer)); break;
+            dict_steal_item(ret, "pgid", PyLong_FromUnsignedLongLong(sel->integer)); break;
         case LSOF_SELECTION_UID:
-            dict_steal_item(ret, "uid", PyLong_FromInt64(sel->integer)); break;
+            dict_steal_item(ret, "uid", PyLong_FromUnsignedLongLong(sel->integer)); break;
             break;
         case LSOF_SELECTION_PATH:
         case LSOF_SELECTION_FILE_SYSTEM:
