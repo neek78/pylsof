@@ -45,7 +45,7 @@ def doit():
     #   print()
 
 doit()
-IPython.embed()
+#IPython.embed()
 
 print("done2")
 tracemalloc.stop()
