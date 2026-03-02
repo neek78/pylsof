@@ -27,8 +27,13 @@ typedef struct {
     struct lsof_context* ctx;
 } ContextObject;
 
+
 struct ModuleState {
-    int i,j,k;
+    PyObject* lsof_file_access_mode_enums[_LSOF_FILE_MAX];
+    PyObject* lsof_lock_mode_enums[1];
+    PyObject* lsof_file_type_enums[2];
+    PyObject* lsof_fd_type_enums[3];
+    PyObject* lsof_selection_type_enums[4];
 };
 
 static struct ModuleState* get_lsof_state(PyObject *module)
@@ -60,34 +65,29 @@ static void fill_str(PyObject* out, const char* key, const char* val) {
     Py_XDECREF(v);
 }
 
-static PyObject* get_enum_value(const char* nm, int ft) {
-    return NULL;
-#if 0
-    PyObject* module = PyState_FindModule(&lsof_module);
-    PyObject* e_type = PyObject_GetAttrString(module, nm);
-    PyObject* val = PyList_GetItem(e_type, ft);
-    return val;
-#endif
+static PyObject* get_enum_value(PyObject* enums[], int ft) {
+    assert(enums[ft] != NULL);
+    return enums[ft];
 }
 
-static PyObject* get_file_access_mode(enum lsof_file_access_mode am) {
-    return get_enum_value("__reverse_FileAccessMode", am);
+static PyObject* get_file_access_mode(struct ModuleState* state, enum lsof_file_access_mode am) {
+    return get_enum_value(state->lsof_file_access_mode_enums, am);
 }
 
-static PyObject* get_lock_mode_enum(enum lsof_lock_mode lm) {
-    return get_enum_value("__reverse_LockMode", lm);
+static PyObject* get_lock_mode_enum(struct ModuleState* state, enum lsof_lock_mode lm) {
+    return get_enum_value(state->lsof_lock_mode_enums, lm);
 }
 
-static PyObject* get_file_type_enum(enum lsof_file_type ft) {
-    return get_enum_value("__reverse_FileType", ft);
+static PyObject* get_file_type_enum(struct ModuleState* state, enum lsof_file_type ft) {
+    return get_enum_value(state->lsof_file_type_enums, ft);
 }
 
-static PyObject* get_fd_type_enum(enum lsof_fd_type ft) {
-    return get_enum_value("__reverse_FdType", ft);
+static PyObject* get_fd_type_enum(struct ModuleState* state, enum lsof_fd_type ft) {
+    return get_enum_value(state->lsof_fd_type_enums, ft);
 }
 
-static PyObject* get_selection_enum(enum lsof_selection_type sel) {
-    return get_enum_value("__reverse_Selection", sel);
+static PyObject* get_selection_enum(struct ModuleState* state, enum lsof_selection_type sel) {
+    return get_enum_value(state->lsof_selection_type_enums, sel);
 }
 
 static void add_enum_value(PyObject* attrs, const char* name, int value) {
@@ -396,7 +396,7 @@ static int build_enum_lsof_file_access_mode(PyObject* module) {
     add_enum_value(attrs, "WRITE", LSOF_FILE_ACCESS_WRITE);
     add_enum_value(attrs, "READ_WRITE", LSOF_FILE_ACCESS_READ_WRITE);
 
-    create_enum(module, "FileAccessMode", attrs, LSOF_FILE_ACCESS_READ_WRITE);
+    create_enum(module, "FileAccessMode", attrs, _LSOF_FILE_MAX);
     Py_DECREF(attrs);
     return 1;
 };
@@ -449,11 +449,11 @@ static void process_flags(struct lsof_file* f, PyObject* file)
     }
 }
 
-static void process_fd_type(struct lsof_file* f, PyObject* file)
+static void process_fd_type(struct ModuleState* state, struct lsof_file* f, PyObject* file)
 {
     assert(file);
     // add the file type itself to the output
-    PyDict_SetItemString(file, "fd_type", get_fd_type_enum(f->fd_type));
+    PyDict_SetItemString(file, "fd_type", get_fd_type_enum(state, f->fd_type));
 
     // now add type specific fields
     switch(f->fd_type) {
@@ -473,7 +473,7 @@ static void process_fd_type(struct lsof_file* f, PyObject* file)
     };
 }
 
-static PyObject* build_one_file(struct lsof_file* f) 
+static PyObject* build_one_file(struct ModuleState* state, struct lsof_file* f) 
 {
     PyObject* fd = PyDict_New();
     if (fd == NULL) {
@@ -482,13 +482,14 @@ static PyObject* build_one_file(struct lsof_file* f)
     }
     
     process_flags(f, fd);
-    process_fd_type(f, fd);
+    process_fd_type(state, f, fd);
 
     fill_str(fd, "name", f->name);
 
-    PyDict_SetItemString(fd, "file_type", get_file_type_enum(f->file_type));
-    PyDict_SetItemString(fd, "lock", get_lock_mode_enum(f->lock));
-    PyDict_SetItemString(fd, "access", get_file_access_mode(f->access));
+
+    PyDict_SetItemString(fd, "file_type", get_file_type_enum(state, f->file_type));
+    PyDict_SetItemString(fd, "lock", get_lock_mode_enum(state, f->lock));
+    PyDict_SetItemString(fd, "access", get_file_access_mode(state, f->access));
 
     return fd;
 }
@@ -506,7 +507,7 @@ static void fill_process_particulars(struct lsof_process* proc, PyObject* out)
     dict_steal_item(out, "uid", PyLong_FromUnsignedLong(proc->uid));
 }
 
-static PyObject* build_process(struct lsof_process* proc) 
+static PyObject* build_process(struct ModuleState* state, struct lsof_process* proc) 
 {
     PyObject* ret = PyDict_New();
     PyObject* file_list = PyList_New(proc->num_files);
@@ -523,7 +524,7 @@ static PyObject* build_process(struct lsof_process* proc)
     for(unsigned int i = 0; i < proc->num_files; i++) {
         assert(ret != NULL);
         struct lsof_file* f = &proc->files[i];
-        PyObject* fd = build_one_file(f);
+        PyObject* fd = build_one_file(state, f);
         if (fd == NULL) {
             Py_CLEAR(file_list);
             Py_CLEAR(ret);
@@ -536,7 +537,7 @@ static PyObject* build_process(struct lsof_process* proc)
     return ret;
 }
 
-static PyObject* grind_processes(ContextObject *self, struct lsof_result* result) 
+static PyObject* grind_processes(struct ModuleState* state, struct lsof_result* result) 
 {
     assert(result);
 
@@ -549,7 +550,7 @@ static PyObject* grind_processes(ContextObject *self, struct lsof_result* result
     for (unsigned int i = 0; i < result->num_processes; i++) {
         struct lsof_process* proc = &result->processes[i];
 
-        PyObject* proc_dict = build_process(proc);
+        PyObject* proc_dict = build_process(state, proc);
 
         if(proc_dict == NULL) {
             Py_CLEAR(ret);
@@ -562,7 +563,7 @@ static PyObject* grind_processes(ContextObject *self, struct lsof_result* result
     return ret;
 }
 
-static PyObject* build_selection(const struct lsof_selection* sel) 
+static PyObject* build_selection(struct ModuleState* state, const struct lsof_selection* sel) 
 {
     PyObject* ret = PyDict_New();
     if (ret == NULL) {
@@ -571,7 +572,7 @@ static PyObject* build_selection(const struct lsof_selection* sel)
     }
 
     PyDict_SetItemString(ret, "found", sel->found == 0 ? Py_False : Py_True);
-    PyDict_SetItemString(ret, "type", get_selection_enum(sel->type));
+    PyDict_SetItemString(ret, "type", get_selection_enum(state, sel->type));
 
     switch(sel->type) {
         case LSOF_SELECTION_COMMAND:
@@ -600,7 +601,7 @@ static PyObject* build_selection(const struct lsof_selection* sel)
     return ret;
 }
 
-static PyObject* grind_selections(ContextObject *self, struct lsof_result* result) 
+static PyObject* grind_selections(struct ModuleState* state, struct lsof_result* result) 
 {
     assert(result);
 
@@ -612,7 +613,7 @@ static PyObject* grind_selections(ContextObject *self, struct lsof_result* resul
 
     for (unsigned int i = 0; i < result->num_selections; i++) {
         struct lsof_selection *sel = &result->selections[i];
-        PyObject* sel_dict = build_selection(sel);
+        PyObject* sel_dict = build_selection(state, sel);
 
         if(sel_dict == NULL) {
             Py_CLEAR(ret);
@@ -634,11 +635,15 @@ static PyObject* context_gather(ContextObject *self, PyObject *args)
     PyObject* processes = NULL;
     PyObject* selections = NULL;
 
+    PyObject* module = PyType_GetModule(Py_TYPE(self));
+    struct ModuleState* state = PyModule_GetState(module);
+    printf("grind_processes state %p\n", state);
+
     if (err != LSOF_SUCCESS) {
         PyErr_Format(PyExc_RuntimeError, "lsof_gather failed, err %d", err);
     } else {
-        processes = grind_processes(self, result);
-        selections = grind_selections(self, result);
+        processes = grind_processes(state, result);
+        selections = grind_selections(state, result);
     }
 
     // FIXME should we call this on error cases?
