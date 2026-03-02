@@ -1,6 +1,6 @@
 [{
   "directory": "/Users/nick/src/pylsof/python",
-  "command": "/opt/homebrew/opt/llvm@22/bin/clang -Wno-nullability-completeness -I/opt/homebrew/opt/python@3.14/Frameworks/Python.framework/Versions/3.14/include/python3.14 -c py_lsof.c -o build/temp.macosx-26.0-arm64-cpython-314/py_lsof.o -bundle -undefined dynamic_lookup -Wno-nullability-completeness build/temp.macosx-26.0-arm64-cpython-314/py_lsof.o ../ddev.o ../dfile.o ../dmnt.o ../dprint.o ../dproc.o ../dsock.o ../dstore.o ../arg.o ../print.o ../ptti.o ../store.o ../usage.o ../util.o -L../lib -llsof -o build/lib.macosx-26.0-arm64-cpython-314/lsof.cpython-314-darwin.so",
+  "command": "/opt/homebrew/opt/llvm@22/bin/clang -Wno-nullability-completeness -I /Volumes/devel/inst/python.debug/include/python3.15d -c py_lsof.c -o build/temp.macosx-26.0-arm64-cpython-314/py_lsof.o -bundle -undefined dynamic_lookup -Wno-nullability-completeness build/temp.macosx-26.0-arm64-cpython-314/py_lsof.o ../ddev.o ../dfile.o ../dmnt.o ../dprint.o ../dproc.o ../dsock.o ../dstore.o ../arg.o ../print.o ../ptti.o ../store.o ../usage.o ../util.o -L../lib -llsof -o build/lib.macosx-26.0-arm64-cpython-314/lsof.cpython-314-darwin.so",
   "file": "/Users/nick/src/pylsof/python/py_lsof.c",
   "output": "/Users/nick/src/pylosf/python/build/temp.macosx-26.0-arm64-cpython-314/py_lsof.o"
 }]

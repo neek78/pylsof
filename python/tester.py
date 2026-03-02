@@ -7,7 +7,7 @@ tracemalloc.start()
 
 import time
 import os
-#import IPython
+import IPython
 #import json
 import pprint 
 
@@ -29,9 +29,11 @@ f.close()
 #print("sleeping")
 #time.sleep(10000)
 
+print("context...")
+c = lsof.context()
+print("... created")
+
 def doit():
-    print("context...")
-    c = lsof.context()
     c.select_pid(pid)
     print("gather...")
     r = c.gather()
@@ -42,8 +44,8 @@ def doit():
     #    print(i)
     #   print()
 
-#IPython.embed()
 doit()
+IPython.embed()
 
 print("done2")
 tracemalloc.stop()

@@ -27,17 +27,16 @@ typedef struct {
     struct lsof_context* ctx;
 } ContextObject;
 
-static PyMethodDef lsof_methods[] = {
-    {NULL, NULL, 0, NULL}
-};
+typedef struct {
+    int i,j,k;
+} ModuleState;
 
-static struct PyModuleDef lsof_module = {
-    .m_base = PyModuleDef_HEAD_INIT,
-    .m_name = "lsof",
-    .m_doc  = "doc",
-    .m_size = -1,
-    .m_methods = lsof_methods
-};
+static ModuleState* get_lsof_state(PyObject *module)
+{
+    void *s = PyModule_GetState(module);
+    assert(s != NULL);
+    return (ModuleState*)s;
+}
 
 // steal the item value and place it in dict[key]
 void dict_steal_item(PyObject* dict, const char* key, PyObject* value) {
@@ -62,10 +61,13 @@ static void fill_str(PyObject* out, const char* key, const char* val) {
 }
 
 static PyObject* get_enum_value(const char* nm, int ft) {
+    return NULL;
+#if 0
     PyObject* module = PyState_FindModule(&lsof_module);
     PyObject* e_type = PyObject_GetAttrString(module, nm);
     PyObject* val = PyList_GetItem(e_type, ft);
     return val;
+#endif
 }
 
 static PyObject* get_file_access_mode(enum lsof_file_access_mode am) {
@@ -100,24 +102,33 @@ static void add_enum_value(PyObject* attrs, const char* name, int value) {
     Py_XDECREF(py_val);
 }
 
-static void create_enum(PyObject* module, const char* enum_name, 
+static int create_enum(PyObject* module, const char* enum_name, 
         PyObject* values, int max_enum_value) {
 
+    printf("PEO c_e 1  %p\n", PyErr_Occurred());
     // FIXME: check for errors!
     PyObject* name = PyUnicode_FromString(enum_name);
     PyObject* args = PyTuple_Pack(2, name, values);
 
+    printf("PEO c_e 2  %p\n", PyErr_Occurred());
     PyObject* enum_mod = PyImport_ImportModule("enum");
     PyObject* enum_type = PyObject_GetAttrString(enum_mod, "Enum");
 
+    printf("PEO c_e 3  %p\n", PyErr_Occurred());
     PyObject* sub_enum_type = PyObject_Call(enum_type, args, NULL);
+    printf("PEO c_e 3b  %p\n", PyErr_Occurred());
     int ret = PyObject_SetAttr(module, name, sub_enum_type);
-    (void)ret;
+    if(ret < 0) {
+        printf("PyObject_SetAttr failed\n");
+        return 0;
+    }
+    printf("PEO c_e 3c  %p ret %d\n", PyErr_Occurred(), ret);
 
     PyObject* key = NULL;
     PyObject* value = NULL;
     Py_ssize_t pos = 0;
     
+    printf("PEO c_e 4  %p\n", PyErr_Occurred());
     PyObject* reverse = PyList_New(max_enum_value + 1);
     while (PyDict_Next(values, &pos, &key, &value)) {
         long idx = PyLong_AsLong(value);
@@ -126,19 +137,24 @@ static void create_enum(PyObject* module, const char* enum_name,
         if (r < 0) {
             // FIXME: blerg
             printf("fail %ld\n", idx);
-            abort();
+            return 0;
         }
     }
 
+    printf("PEO c_e 5  %p\n", PyErr_Occurred());
     char buf[100];
     snprintf(buf, sizeof(buf), "__reverse_%s", enum_name);
     int ret2 = PyObject_SetAttrString(module, buf, reverse);
-    (void)ret2;
+    if(ret2 < 0) {
+        printf("PyObject_SetAttr 2 failed\n");
+        return 0;
+    }
 
     Py_DECREF(args);
     Py_DECREF(enum_mod);
     Py_DECREF(enum_type);
     Py_DECREF(sub_enum_type);
+    return 1;
 }
 
 static int build_enum_lsof_lock_mode(PyObject* module) {
@@ -147,6 +163,8 @@ static int build_enum_lsof_lock_mode(PyObject* module) {
         PyErr_Format(PyExc_MemoryError, "failed to allocate for enum lsof_lock_type");
         return 0;
     }
+
+    printf("PEO5  %p\n", PyErr_Occurred());
 
     add_enum_value(attrs, "NONE", LSOF_LOCK_NONE);
     add_enum_value(attrs, "UNKNOWN", LSOF_LOCK_UNKNOWN);
@@ -159,9 +177,11 @@ static int build_enum_lsof_lock_mode(PyObject* module) {
     add_enum_value(attrs, "SCO_PARTIAL", LSOF_LOCK_SCO_PARTIAL);
     add_enum_value(attrs, "SCO_FULL", LSOF_LOCK_SCO_FULL);
 
-    create_enum(module, "LockMode", attrs, _LSOF_LOCK_MAX);
+    printf("PEO7  %p\n", PyErr_Occurred());
+    int ret = create_enum(module, "LockMode", attrs, _LSOF_LOCK_MAX);
+    printf("PEO6  %p\n", PyErr_Occurred());
     Py_DECREF(attrs);
-    return 1;
+    return ret;
 };
 
 static int build_enum_lsof_fd_type(PyObject* module) {
@@ -193,10 +213,10 @@ static int build_enum_lsof_fd_type(PyObject* module) {
     add_enum_value(attrs, "MMAP_UNKNOWN", LSOF_FD_MMAP_UNKNOWN);
     add_enum_value(attrs, "REGION_UNKNOWN", _LSOF_FD_MAX);
 
-    create_enum(module, "FdType", attrs, LSOF_FD_PREGION_UNKNOWN);
+    int ret = create_enum(module, "FdType", attrs, LSOF_FD_PREGION_UNKNOWN);
     Py_DECREF(attrs);
 
-    return 1;
+    return ret;
 }
 
 static int build_enum_lsof_file_type(PyObject* module) {
@@ -328,9 +348,9 @@ static int build_enum_lsof_file_type(PyObject* module) {
     add_enum_value(attrs, "VNODE_VDOOR", LSOF_FILE_VNODE_VDOOR);
     add_enum_value(attrs, "VNODE_VPORT", LSOF_FILE_VNODE_VPORT);
 
-    create_enum(module, "FileType", attrs, _LSOF_FILE_MAX);
+    int ret = create_enum(module, "FileType", attrs, _LSOF_FILE_MAX);
     Py_DECREF(attrs);
-    return 1;
+    return ret ;
 };
 
 static int build_enum_lsof_selection(PyObject* module) {
@@ -355,9 +375,9 @@ static int build_enum_lsof_selection(PyObject* module) {
     add_enum_value(attrs, "SOLARISZONE", LSOF_SELECTION_SOLARIS_ZONE);
     add_enum_value(attrs, "SELINUX_CONTEXT", LSOF_SELECTION_SELINUX_CONTEXT);
 
-    create_enum(module, "Selection", attrs, _LSOF_SELECTION_MAX);
+    int ret = create_enum(module, "Selection", attrs, _LSOF_SELECTION_MAX);
     Py_DECREF(attrs);
-    return 1;
+    return ret;
 };
 
 static int build_enum_lsof_file_access_mode(PyObject* module) {
@@ -398,7 +418,8 @@ static PyObject* decode_dev(uint64_t dev) {
     return dict;
 }
 
-static void process_flags(struct lsof_file* f, PyObject* file) {
+static void process_flags(struct lsof_file* f, PyObject* file) 
+{
     if(f->flags & LSOF_FILE_FLAG_DEV_VALID) {
         dict_steal_item(file, "dev", decode_dev(f->dev));
     };
@@ -424,7 +445,9 @@ static void process_flags(struct lsof_file* f, PyObject* file) {
     }
 }
 
-static void process_fd_type(struct lsof_file* f, PyObject* file) {
+static void process_fd_type(struct lsof_file* f, PyObject* file)
+{
+    assert(file);
     // add the file type itself to the output
     PyDict_SetItemString(file, "fd_type", get_fd_type_enum(f->fd_type));
 
@@ -446,8 +469,8 @@ static void process_fd_type(struct lsof_file* f, PyObject* file) {
     };
 }
 
-static PyObject* build_one_file(struct lsof_file* f) {
-
+static PyObject* build_one_file(struct lsof_file* f) 
+{
     PyObject* fd = PyDict_New();
     if (fd == NULL) {
         PyErr_Format(PyExc_MemoryError, "failed to allocate dict in build_one_file()");
@@ -466,7 +489,8 @@ static PyObject* build_one_file(struct lsof_file* f) {
     return fd;
 }
 
-static void fill_process_particulars(struct lsof_process* proc, PyObject* out) {
+static void fill_process_particulars(struct lsof_process* proc, PyObject* out)
+{
     fill_str(out, "command", proc->command);
     fill_str(out, "task_cmd", proc->task_cmd);
     fill_str(out, "solaris_zone", proc->solaris_zone);
@@ -478,7 +502,8 @@ static void fill_process_particulars(struct lsof_process* proc, PyObject* out) {
     dict_steal_item(out, "uid", PyLong_FromUnsignedLong(proc->uid));
 }
 
-static PyObject* build_process(struct lsof_process* proc) {
+static PyObject* build_process(struct lsof_process* proc) 
+{
     PyObject* ret = PyDict_New();
     PyObject* file_list = PyList_New(proc->num_files);
 
@@ -594,6 +619,7 @@ static PyObject* grind_selections(ContextObject *self, struct lsof_result* resul
 }
 
 static PyObject* context_gather(ContextObject *self, PyObject *args) {
+    assert(self->ctx);
     struct lsof_result *result = NULL;
     enum lsof_error err = lsof_gather(self->ctx, &result);
 
@@ -623,6 +649,7 @@ static PyObject* context_gather(ContextObject *self, PyObject *args) {
 }
 
 static PyObject* context_select_process(ContextObject *self, PyObject *args) {
+    assert(self->ctx);
     char* command = NULL;
     // FIXME: add exclude params
     if (!PyArg_ParseTuple(args, "s", &command))
@@ -638,6 +665,7 @@ static PyObject* context_select_process(ContextObject *self, PyObject *args) {
 }
 
 static PyObject* context_select_process_regex(ContextObject *self, PyObject *args) {
+    assert(self->ctx);
     char* command_regex = NULL;
     // FIXME: add exclude params
     if (!PyArg_ParseTuple(args, "s", &command_regex))
@@ -652,6 +680,7 @@ static PyObject* context_select_process_regex(ContextObject *self, PyObject *arg
 }
 
 static PyObject* context_select_login(ContextObject *self, PyObject *args) {
+    assert(self->ctx);
     char* login = NULL;
     // FIXME: add exclude params
     if (!PyArg_ParseTuple(args, "s", &login))
@@ -667,6 +696,7 @@ static PyObject* context_select_login(ContextObject *self, PyObject *args) {
 }
 
 static PyObject* context_select_pid(ContextObject *self, PyObject *args) {
+    assert(self->ctx);
     pid_t pid;
 
     // FIXME: add exclude params
@@ -682,6 +712,7 @@ static PyObject* context_select_pid(ContextObject *self, PyObject *args) {
 }
 
 static PyObject* context_select_pgid(ContextObject *self, PyObject *args) {
+    assert(self->ctx);
     pid_t pgid;
 
     // FIXME: add exclude params
@@ -697,6 +728,7 @@ static PyObject* context_select_pgid(ContextObject *self, PyObject *args) {
 }
 
 static PyObject* context_select_uid(ContextObject *self, PyObject *args) {
+    assert(self->ctx);
     uid_t uid;
 
     // FIXME: add exclude params
@@ -712,6 +744,7 @@ static PyObject* context_select_uid(ContextObject *self, PyObject *args) {
 }
 
 static PyObject* context_logic_and(ContextObject *self, PyObject *args) {
+    assert(self->ctx);
     enum lsof_error err = lsof_logic_and(self->ctx);
 
     if (err != LSOF_SUCCESS) {
@@ -729,7 +762,7 @@ static int context_init(ContextObject *self, PyObject *args, PyObject *kwds)
         return -1;
     }
     self->ctx = ctx;
-    //printf("context init self %p ctx %p\n", self, self->ctx);
+    printf("context init self %p ctx %p\n", self, self->ctx);
     return 0;
 }
 
@@ -738,6 +771,51 @@ static void context_dealloc(ContextObject *self){
     // lsof_destroy handles NULL ptr fine
     lsof_destroy(self->ctx);
 }
+PyObject *tp_alloc(PyTypeObject *self, Py_ssize_t nitems){
+    printf("tp_alloc\n");
+    return NULL;
+}
+
+PyObject *tp_new(PyTypeObject *subtype, PyObject *args, PyObject *kwds){
+    printf("tp_new\n");
+    return NULL;
+}
+
+#if 0
+static PyTypeObject ContextType = {
+    PyVarObject_HEAD_INIT(NULL, 0)
+    .tp_name = "Context",
+    .tp_doc = "docstring FIXME",
+    .tp_basicsize = sizeof(ContextObject),
+    .tp_itemsize = 0, // fixed size
+    .tp_flags = Py_TPFLAGS_DEFAULT , // | Py_TPFLAGS_HEAPTYPE,
+    //.tp_init = (initproc) context_init,
+    //.tp_alloc = (allocfunc) tp_new,
+    //.tp_new = (newfunc) tp_new,
+    //.tp_dealloc = (destructor) context_dealloc,
+    //.tp_methods = context_methods,
+};
+#endif 
+
+static struct PyMethodDef Writer_methods[] = {
+    {NULL, NULL, 0, NULL}  /* sentinel */
+};
+
+
+static struct PyMemberDef context_memberlist[] = {
+    { NULL }
+};
+
+static int context_traverse(PyObject *op, visitproc visit, void *arg)
+{
+    return 0;
+}
+
+static int context_clear(PyObject *op)
+{
+    return 0;
+}
+
 static PyMethodDef context_methods[] = {
     {"select_pid", (PyCFunction) context_select_pid, METH_VARARGS, "select_pid desc"},
     {"select_pgid", (PyCFunction) context_select_pgid, METH_VARARGS, "select_pgid desc"},
@@ -748,46 +826,65 @@ static PyMethodDef context_methods[] = {
     {"select_login", (PyCFunction) context_select_login, METH_VARARGS, "select_login desc"},
     {"logic_and", (PyCFunction) context_logic_and, METH_NOARGS, "logic_and desc"},
     {"gather", (PyCFunction) context_gather , METH_NOARGS, "gather desc"},
-    {NULL}
+    {NULL, NULL, 0, NULL} 
+};
+static PyType_Slot Context_Type_slots[] = {
+    //{Py_tp_doc, (char*)Writer_Type_doc},
+    {Py_tp_traverse, context_traverse},
+    {Py_tp_init, context_init},
+    {Py_tp_clear, context_clear},
+    {Py_tp_dealloc, context_dealloc},
+    {Py_tp_methods, context_methods},
+    {Py_tp_members, context_memberlist},
+    {0, NULL}
 };
 
-static PyTypeObject ContextType = {
-    PyVarObject_HEAD_INIT(NULL, 0)
-    .tp_name = "Context",
-    .tp_doc = "lsof context",
-    .tp_basicsize = sizeof(ContextObject),
-    .tp_itemsize = 0, // FIXME: ???
-    .tp_flags = Py_TPFLAGS_DEFAULT, // | Py_TPFLAGS_HEAPTYPE,
-    .tp_init = (initproc) context_init,
-    .tp_dealloc = (destructor) context_dealloc,
-    .tp_methods = context_methods,
+PyType_Spec Writer_Type_spec = {
+    .name = "lsof.context",
+    .basicsize = sizeof(ContextObject),
+    .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_HAVE_GC |
+              Py_TPFLAGS_IMMUTABLETYPE, //| Py_TPFLAGS_DISALLOW_INSTANTIATION),
+    .slots = Context_Type_slots,
 };
 
-static int build_types(PyObject* module) {
-    if (PyType_Ready(&ContextType) < 0) {
-        return 0;
+static int lsof_exec(PyObject *module) {
+    printf("lsof_exec mod=%p\n", module);
+
+    PyObject* foo = PyType_FromModuleAndSpec(module, &Writer_Type_spec, NULL);
+    printf("FOO %p\n", foo);
+    if(PyModule_AddObjectRef(module, "context", foo) < 0) {
+        return -1;
     }
+
 
     if(!build_enums(module)) {
         return 0;
     }
 
-    return 1;
+    return 0;
 }
 
+static PyMethodDef lsof_methods[] = {
+    {NULL, NULL, 0, NULL}
+};
+
+static PyModuleDef_Slot lsof_slots[] = {
+    {Py_mod_exec, lsof_exec},
+    {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
+    {Py_mod_gil, Py_MOD_GIL_NOT_USED},
+    {0, NULL}
+};
+
+static struct PyModuleDef lsof_module = {
+    .m_base = PyModuleDef_HEAD_INIT,
+    .m_name = "lsof",
+    .m_doc  = "docstring FIXME",
+    .m_size = sizeof(ModuleState),
+    .m_methods = lsof_methods,
+    .m_slots = lsof_slots,
+};
+
 PyMODINIT_FUNC PyInit_lsof(void) {
-    PyObject* module = PyModuleDef_Init(&lsof_module);
-    
-    if(!module) {
-        return NULL;
-    }
-
-    if(!build_types(module)) {
-        Py_DECREF(module);
-        return NULL;
-    }
-
-    PyModule_AddObject(module, "context", (PyObject*)&ContextType);
-    return module;
+    return PyModuleDef_Init(&lsof_module);
 }
 
