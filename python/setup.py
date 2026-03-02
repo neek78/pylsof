@@ -80,15 +80,15 @@ if MACOS:
     objects=[
         '../ddev.o','../dfile.o','../dmnt.o', '../dprint.o', '../dproc.o', 
         '../dsock.o', '../dstore.o', 
-        #'../arg.o', '../print.o', '../ptti.o', 
-        #'../store.o', '../usage.o', '../util.o'
+        '../arg.o', '../print.o', '../ptti.o', 
+        '../store.o', '../usage.o', '../util.o'
         ]
 elif LINUX:
     objects=[
         '../dfile.o','../dmnt.o', '../dprint.o', '../dproc.o', 
-        '../dsock.o', '../dstore.o', 
-        #'../arg.o', '../print.o',
-        #'../store.o', '../usage.o', '../util.o'
+        '../dsock.o', '../dstore.o', '../main.o', '../dnode.o',
+        '../arg.o', '../print.o',
+        '../store.o', '../usage.o', '../util.o'
         ]
 else:
     sys.exit("""not setup for building on this platform yet""")
