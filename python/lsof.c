@@ -32,19 +32,12 @@ static PyMethodDef lsof_methods[] = {
 };
 
 static struct PyModuleDef lsof_module = {
-    PyModuleDef_HEAD_INIT,
-    "lsof",         // m_name
-    "description.", // m_doc
-    -1,             // m_size
-    lsof_methods,   // m_methods
-    NULL,           // m_slots
-    NULL,           // m_traverse
-    NULL,           // m_clear
-    NULL,           // m_free
+    .m_base = PyModuleDef_HEAD_INIT,
+    .m_name = "lsof",
+    .m_doc  = "doc",
+    .m_size = -1,
+    .m_methods = lsof_methods
 };
-
-static int context_init(ContextObject *self, PyObject *args, PyObject *kwds);
-static void context_dealloc(ContextObject *self);
 
 // steal the item value and place it in dict[key]
 void dict_steal_item(PyObject* dict, const char* key, PyObject* value) {
@@ -629,11 +622,6 @@ static PyObject* context_gather(ContextObject *self, PyObject *args) {
     return PyTuple_Pack(2, processes, selections);
 }
 
-#if 0
-enum lsof_error lsof_avoid_blocking(struct lsof_context *ctx, int avoid);
-enum lsof_error lsof_avoid_forking(struct lsof_context *ctx, int avoid);
-#endif 
-
 static PyObject* context_select_process(ContextObject *self, PyObject *args) {
     char* command = NULL;
     // FIXME: add exclude params
@@ -733,10 +721,23 @@ static PyObject* context_logic_and(ContextObject *self, PyObject *args) {
     Py_RETURN_NONE;
 }
 
-static PyMemberDef context_members[] = {
-    {NULL}
-};
+static int context_init(ContextObject *self, PyObject *args, PyObject *kwds)
+{
+    struct lsof_context* ctx = lsof_new();
+    if (ctx == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to allocate a context");
+        return -1;
+    }
+    self->ctx = ctx;
+    //printf("context init self %p ctx %p\n", self, self->ctx);
+    return 0;
+}
 
+static void context_dealloc(ContextObject *self){ 
+    //printf("context destructor self %p ctx %p\n", self, self->ctx);
+    // lsof_destroy handles NULL ptr fine
+    lsof_destroy(self->ctx);
+}
 static PyMethodDef context_methods[] = {
     {"select_pid", (PyCFunction) context_select_pid, METH_VARARGS, "select_pid desc"},
     {"select_pgid", (PyCFunction) context_select_pgid, METH_VARARGS, "select_pgid desc"},
@@ -755,31 +756,12 @@ static PyTypeObject ContextType = {
     .tp_name = "Context",
     .tp_doc = "lsof context",
     .tp_basicsize = sizeof(ContextObject),
-    .tp_itemsize = 0,
-    .tp_flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_HEAPTYPE,
+    .tp_itemsize = 0, // FIXME: ???
+    .tp_flags = Py_TPFLAGS_DEFAULT, // | Py_TPFLAGS_HEAPTYPE,
     .tp_init = (initproc) context_init,
     .tp_dealloc = (destructor) context_dealloc,
-    .tp_members = context_members,
     .tp_methods = context_methods,
 };
-
-static int context_init(ContextObject *self, PyObject *args, PyObject *kwds)
-{
-    struct lsof_context* ctx = lsof_new();
-    if (ctx == NULL) {
-        PyErr_Format(PyExc_MemoryError, "failed to allocate a context");
-        return -1;
-    }
-    self->ctx = ctx;
-    //printf("context init self %p ctx %p\n", self, self->ctx);
-    return 0;
-}
-
-static void context_dealloc(ContextObject *self){ 
-    //printf("context destructor self %p ctx %p\n", self, self->ctx);
-    // lsof_destroy handles NULL ptr fine
-    lsof_destroy(self->ctx);
-}
 
 static int build_types(PyObject* module) {
     if (PyType_Ready(&ContextType) < 0) {
@@ -794,8 +776,8 @@ static int build_types(PyObject* module) {
 }
 
 PyMODINIT_FUNC PyInit_lsof(void) {
-
-    PyObject* module = PyModule_Create(&lsof_module);
+    PyObject* module = PyModuleDef_Init(&lsof_module);
+    
     if(!module) {
         return NULL;
     }
@@ -805,7 +787,7 @@ PyMODINIT_FUNC PyInit_lsof(void) {
         return NULL;
     }
 
-    PyModule_AddObject(module, "context", (PyObject *) &ContextType);
+    PyModule_AddObject(module, "context", (PyObject*)&ContextType);
     return module;
 }
 
