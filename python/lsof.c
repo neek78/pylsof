@@ -27,15 +27,15 @@ typedef struct {
     struct lsof_context* ctx;
 } ContextObject;
 
-typedef struct {
+struct ModuleState {
     int i,j,k;
-} ModuleState;
+};
 
-static ModuleState* get_lsof_state(PyObject *module)
+static struct ModuleState* get_lsof_state(PyObject *module)
 {
     void *s = PyModule_GetState(module);
     assert(s != NULL);
-    return (ModuleState*)s;
+    return (struct ModuleState*)s;
 }
 
 // steal the item value and place it in dict[key]
@@ -123,6 +123,10 @@ static int create_enum(PyObject* module, const char* enum_name,
         return 0;
     }
     //printf("PEO c_e 3c  %p ret %d\n", PyErr_Occurred(), ret);
+
+    printf("state 2 %p\n", get_lsof_state(module));
+
+    struct ModuleState* state = get_lsof_state(module);
 
     PyObject* key = NULL;
     PyObject* value = NULL;
@@ -826,6 +830,8 @@ static int lsof_exec(PyObject *module) {
         return 0;
     }
 
+    printf("state %p\n", get_lsof_state(module));
+
     return 0;
 }
 
@@ -840,7 +846,7 @@ static struct PyModuleDef lsof_module = {
     .m_base = PyModuleDef_HEAD_INIT,
     .m_name = "lsof",
     .m_doc  = "docstring FIXME",
-    .m_size = sizeof(ModuleState),
+    .m_size = sizeof(struct ModuleState),
     .m_slots = lsof_slots,
 };
 
