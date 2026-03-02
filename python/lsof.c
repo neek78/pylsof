@@ -8,7 +8,7 @@
  *   rewrite create_enum
  */
 
-//#define Py_LIMITED_API 0x03060000
+//#define Py_LIMITED_API 0x030d0000
 #define PY_SSIZE_T_CLEAN
 #define Py_REF_DEBUG
 #include <Python.h>
@@ -127,12 +127,12 @@ static void create_enum(PyObject* module, const char* enum_name,
     
     PyObject* reverse = PyList_New(max_enum_value + 1);
     while (PyDict_Next(values, &pos, &key, &value)) {
-        int idx = PyLong_AsInt(value);
+        long idx = PyLong_AsLong(value);
         PyObject* e = PyObject_GetAttr(sub_enum_type, key);
         int r = PyList_SetItem(reverse, idx, e);
         if (r < 0) {
             // FIXME: blerg
-            printf("fail %d\n", idx);
+            printf("fail %ld\n", idx);
             abort();
         }
     }
