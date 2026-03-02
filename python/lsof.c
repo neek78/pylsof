@@ -10,7 +10,7 @@
 
 //#define Py_LIMITED_API 0x030d0000
 #define PY_SSIZE_T_CLEAN
-#define Py_REF_DEBUG
+//#define Py_REF_DEBUG
 #include <Python.h>
 
 #include <stdio.h>

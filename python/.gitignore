@@ -3,3 +3,5 @@ lsof.egg-info
 *.egg-info
 compile_commands.json
 .cache
+lsof
+dist
