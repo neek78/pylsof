@@ -1,0 +1,7 @@
+[{
+  "directory": "/home/nick/src/pylsof/python",
+  "command": "/usr/bin/clang-21  -I/usr/include/python3.13 -Wno-nullability-completeness -c py_lsof.c -o build/py_lsof.o -Wno-nullability-completeness build/py_lsof.o -L../lib  -o build/lsof.cpython-314-darwin.so",
+  "file": "/home/nick/src/pylsof/python/lsof.c",
+  "output": "/home/nick/src/pylsof/python/build/py_lsof.o"
+}]
+
