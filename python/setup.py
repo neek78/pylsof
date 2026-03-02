@@ -76,17 +76,31 @@ def has_python_h():
     include_dir = sysconfig.get_path("include")
     return os.path.exists(os.path.join(include_dir, "Python.h"))
 
+if MACOS:
+    objects=[
+        '../ddev.o','../dfile.o','../dmnt.o', '../dprint.o', '../dproc.o', 
+        '../dsock.o', '../dstore.o', 
+        #'../arg.o', '../print.o', '../ptti.o', 
+        #'../store.o', '../usage.o', '../util.o'
+        ]
+elif LINUX:
+    objects=[
+        '../dfile.o','../dmnt.o', '../dprint.o', '../dproc.o', 
+        '../dsock.o', '../dstore.o', 
+        #'../arg.o', '../print.o',
+        #'../store.o', '../usage.o', '../util.o'
+        ]
+else:
+    sys.exit("""not setup for building on this platform yet""")
+
+
 lsof = Extension(
     "lsof",
     sources=["lsof.c"],
     library_dirs=['../lib'],
     libraries=["lsof"],
     extra_compile_args=['-g','-O0'],
-    extra_objects=[
-        '../ddev.o','../dfile.o','../dmnt.o', '../dprint.o', '../dproc.o', 
-        '../dsock.o', '../dstore.o', '../arg.o', '../print.o', '../ptti.o', 
-        '../store.o', '../usage.o', '../util.o'
-        ]
+    extra_objects=objects
 )
 
 def main():
