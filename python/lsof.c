@@ -698,6 +698,52 @@ static PyObject* context_gather(ContextObject *self, PyObject *args)
     return PyTuple_Pack(2, processes, selections);
 }
 
+static PyObject* context_select(ContextObject *self, PyObject *args, PyObject *kw) 
+{
+    if (PyTuple_Size(args) > 0) {
+        PyErr_Format(PyExc_ValueError, "select only takes keyword arguments");
+        return NULL;
+    }
+
+    int kw_size = PyDict_Size(kw);
+    if (kw_size < 0) {
+        PyErr_Format(PyExc_ValueError, "at least one kw arg required");
+        return NULL;
+    }
+
+    printf("select: got %d kwargs\n", kw_size);
+    int required_params = 2;
+
+    // did we get an exclude param?
+    int exclude = 0;
+    PyObject* v = PyDict_GetItemString(kw, "exclude");
+    if (v != NULL) {
+        exclude = PyLong_AsInt(v) != 0;
+    } else {
+        required_params--;
+    }
+
+    printf("exclude %d \n",exclude);
+
+    if (kw_size != required_params) {
+        PyErr_Format(PyExc_ValueError, "soz");
+        return NULL;
+    }
+
+    PyObject* val = NULL;
+    if((val = PyDict_GetItemString(kw, "command"))) {
+        char* cmd = NULL;
+        Py_BuildValue("s", &cmd);
+    } else if((val = PyDict_GetItemString(kw, "uid"))) {
+    } else if((val = PyDict_GetItemString(kw, "pid"))) {
+
+    } else {
+        PyErr_Format(PyExc_ValueError, "soz2");
+        return NULL;
+    }
+    Py_RETURN_NONE;
+}
+
 static PyObject* context_select_process(ContextObject *self, PyObject *args, PyObject *kw) 
 {
     assert(self->ctx);
@@ -879,6 +925,8 @@ static void context_dealloc(ContextObject *self)
 }
 
 static PyMethodDef context_methods[] = {
+    {"select", (PyCFunction) context_select, METH_VARARGS | METH_KEYWORDS, 
+        "select_pid desc"},
     {"select_pid", (PyCFunction) context_select_pid, METH_VARARGS | METH_KEYWORDS, 
         "select_pid desc"},
     {"select_pgid", (PyCFunction) context_select_pgid, METH_VARARGS | METH_KEYWORDS, 

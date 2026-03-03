@@ -1,19 +1,20 @@
 #!python3
-import faulthandler
-faulthandler.enable()
+#import faulthandler
+#faulthandler.enable()
 
-import tracemalloc
-tracemalloc.start(25)
+#import tracemalloc
+#tracemalloc.start(25)
 
 import time
 import os
-import IPython
 #import json
-import pprint 
+#import pprint 
 import sys
 
 import lsof
 
+import code
+import IPython
 f=open("compile_commands.json", mode="r")
 
 pid = 16761
@@ -47,7 +48,6 @@ def doit():
 
 #doit()
 IPython.embed()
-
-c=None
+#code.interact(local=locals())
 #del sys.modules['lsof']
 print("done2")
