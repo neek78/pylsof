@@ -4,11 +4,10 @@
  * - exclude param
  * - select lnk objects smartly
  *   two phase init?
- *   shift reverse enum oookup to private dict
- *   rewrite create_enum
+ *   why is m_free not being called?
  */
 
-//#define Py_LIMITED_API 0x030d0000
+//#define Py_LIMITED_API 0x030d80000
 #define PY_SSIZE_T_CLEAN
 //#define Py_REF_DEBUG
 #include <Python.h>
@@ -28,18 +27,29 @@ typedef struct {
 } ContextObject;
 
 struct ModuleState {
-    PyObject* lsof_file_access_mode_enums[_LSOF_FILE_MAX+1];
-    PyObject* lsof_lock_mode_enums[_LSOF_LOCK_MAX+1];
-    PyObject* lsof_file_type_enums[_LSOF_FILE_MAX+1];
-    PyObject* lsof_fd_type_enums[_LSOF_FD_MAX+1];
-    PyObject* lsof_selection_type_enums[_LSOF_SELECTION_MAX+1];
+    PyObject* lsof_file_access_mode_enums;
+    PyObject* lsof_lock_mode_enums;
+    PyObject* lsof_file_type_enums;
+    PyObject* lsof_fd_type_enums;
+    PyObject* lsof_selection_type_enums;
 };
 
 static struct ModuleState* get_lsof_state(PyObject *module)
 {
-    void *s = PyModule_GetState(module);
+    struct ModuleState* s = PyModule_GetState(module);
     assert(s != NULL);
-    return (struct ModuleState*)s;
+    return s;
+}
+
+static struct ModuleState* get_lsof_state_from_self(PyObject *self)
+{
+    PyTypeObject* type = Py_TYPE(self);
+    assert(type);
+
+    PyObject* module = PyType_GetModule(type);
+    assert(module);
+
+    return get_lsof_state(module);
 }
 
 // steal the item value and place it in dict[key]
@@ -64,9 +74,10 @@ static void fill_str(PyObject* out, const char* key, const char* val) {
     Py_XDECREF(v);
 }
 
-static PyObject* get_enum_value(PyObject* enums[], int ft) {
-    assert(enums[ft] != NULL);
-    return enums[ft];
+static PyObject* get_enum_value(PyObject* enum_list, int idx) {
+    //assert(enums[ft] != NULL);
+    //return enums[ft];
+    return PyList_GetItem(enum_list, idx);
 }
 
 static PyObject* get_file_access_mode(struct ModuleState* state, enum lsof_file_access_mode e) {
@@ -101,10 +112,10 @@ static void add_enum_value(PyObject* attrs, const char* name, int value) {
     Py_XDECREF(py_val);
 }
 
-static int create_enum(PyObject* module, const char* enum_name, 
-        PyObject* values, PyObject* reverse[], int max_enum_value)
+static PyObject* create_enum(PyObject* module, const char* enum_name, 
+        PyObject* values, int max_enum_value)
 {
-    int ret = -1;
+    PyObject* ret = NULL;
     PyObject* name = NULL, *args = NULL, *enum_mod = NULL;
     PyObject* enum_type = NULL, *this_enum_type = NULL;
 
@@ -126,7 +137,14 @@ static int create_enum(PyObject* module, const char* enum_name,
         goto out;
     }
 
+    // Ok, enum is built.. thwack it in the module.
     if (PyObject_SetAttr(module, name, this_enum_type) < 0) {
+        goto out;
+    }
+
+    ret = PyList_New(max_enum_value + 1);
+    if (ret == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to alloc enum reverse list for %s", enum_name); 
         goto out;
     }
 
@@ -140,14 +158,17 @@ static int create_enum(PyObject* module, const char* enum_name,
         long idx = PyLong_AsLong(value);
         PyObject* e = PyObject_GetAttr(this_enum_type, key);
 
-        printf("reverse %ld %p %p dst %p\n", idx, e, reverse, reverse+idx);
-        assert(reverse[idx] == NULL);
-        Py_INCREF(e);
-        reverse[idx] = e;
+        //printf("reverse %ld %p %p dst %p\n", idx, e, reverse, reverse+idx);
+        
+        // python guarantees state objects are nulled out (which is what we're writing 
+        // into so we can check we're not overwriting anything here. 
+        //assert(reverse[idx] == NULL);
+        //Py_INCREF(e);
+        ////reverse[idx] = e;
+        // FIXME: check item's not already set
+        PyList_SetItem(ret, idx, e);
     }
 
-    ret = 0; // success
-             //
 out:
     Py_XDECREF(name);
     Py_XDECREF(args);
@@ -157,13 +178,13 @@ out:
     return ret;
 }
 
-static int build_enum_lsof_lock_mode(PyObject* module) {
+static int build_enum_lsof_lock_mode(PyObject* module) 
+{
     PyObject* attrs = PyDict_New();
     if (attrs == NULL) {
         PyErr_Format(PyExc_MemoryError, "failed to allocate for enum lsof_lock_type");
-        return 0;
+        return -1;
     }
-
 
     add_enum_value(attrs, "NONE", LSOF_LOCK_NONE);
     add_enum_value(attrs, "UNKNOWN", LSOF_LOCK_UNKNOWN);
@@ -177,17 +198,20 @@ static int build_enum_lsof_lock_mode(PyObject* module) {
     add_enum_value(attrs, "SCO_FULL", LSOF_LOCK_SCO_FULL);
 
     struct ModuleState* state = get_lsof_state(module);
-    int ret = create_enum(module, "LockMode", attrs, state->lsof_lock_mode_enums, _LSOF_LOCK_MAX);
-    Py_DECREF(attrs);
 
-    return ret;
+    PyObject* reverse = create_enum(module, "LockMode", attrs, _LSOF_LOCK_MAX);
+    state->lsof_lock_mode_enums = reverse;
+
+    Py_DECREF(attrs);
+    return reverse == NULL ? -1 : 0;
 };
 
-static int build_enum_lsof_fd_type(PyObject* module) {
+static int build_enum_lsof_fd_type(PyObject* module) 
+{
     PyObject* attrs = PyDict_New();
     if (attrs == NULL) {
         PyErr_Format(PyExc_MemoryError, "failed to allocate for enum lsof_fd_type");
-        return 0;
+        return -1;
     }
 
     add_enum_value(attrs, "NUMERIC", LSOF_FD_NUMERIC);
@@ -213,17 +237,19 @@ static int build_enum_lsof_fd_type(PyObject* module) {
     add_enum_value(attrs, "REGION_UNKNOWN", LSOF_FD_PREGION_UNKNOWN);
 
     struct ModuleState* state = get_lsof_state(module);
-    int ret = create_enum(module, "FdType", attrs, state->lsof_fd_type_enums, _LSOF_FD_MAX);
-    Py_DECREF(attrs);
+    PyObject* reverse = create_enum(module, "FdType", attrs, _LSOF_FD_MAX);
+    state->lsof_fd_type_enums = reverse;
 
-    return ret;
+    Py_DECREF(attrs);
+    return reverse == NULL ? -1 : 0;
 }
 
-static int build_enum_lsof_file_type(PyObject* module) {
+static int build_enum_lsof_file_type(PyObject* module) 
+{
     PyObject* attrs = PyDict_New();
     if (attrs == NULL) {
         PyErr_Format(PyExc_MemoryError, "failed to allocate for enum lsof_file_type");
-        return 0;
+        return -1;
     }
 
     add_enum_value(attrs, "NONE", LSOF_FILE_NONE);
@@ -349,16 +375,20 @@ static int build_enum_lsof_file_type(PyObject* module) {
     add_enum_value(attrs, "VNODE_VPORT", LSOF_FILE_VNODE_VPORT);
 
     struct ModuleState* state = get_lsof_state(module);
-    int ret = create_enum(module, "FileType", attrs, state->lsof_file_type_enums, _LSOF_FILE_MAX);
+
+    PyObject* reverse = create_enum(module, "FileType", attrs, _LSOF_FILE_MAX);
+    state->lsof_file_type_enums = reverse;
+
     Py_DECREF(attrs);
-    return ret;
+    return reverse == NULL ? -1 : 0;
 };
 
-static int build_enum_lsof_selection(PyObject* module) {
+static int build_enum_lsof_selection(PyObject* module) 
+{
     PyObject* attrs = PyDict_New();
     if (attrs == NULL) {
         PyErr_Format(PyExc_MemoryError, "failed to allocate for enum lsof_selection");
-        return 0;
+        return -1;
     }
 
     add_enum_value(attrs, "COMMAND", LSOF_SELECTION_COMMAND);
@@ -377,14 +407,16 @@ static int build_enum_lsof_selection(PyObject* module) {
     add_enum_value(attrs, "SELINUX_CONTEXT", LSOF_SELECTION_SELINUX_CONTEXT);
 
     struct ModuleState* state = get_lsof_state(module);
-    int ret = create_enum(module, "Selection", attrs, state->lsof_selection_type_enums, 
-            _LSOF_SELECTION_MAX);
-    Py_DECREF(attrs);
 
-    return ret;
+    PyObject* reverse = create_enum(module, "Selection", attrs, _LSOF_SELECTION_MAX);
+    state->lsof_selection_type_enums = reverse;
+
+    Py_DECREF(attrs);
+    return reverse == NULL ? -1 : 0;
 };
 
-static int build_enum_lsof_file_access_mode(PyObject* module) {
+static int build_enum_lsof_file_access_mode(PyObject* module) 
+{
     PyObject* attrs = PyDict_New();
     if (attrs == NULL) {
         PyErr_Format(PyExc_MemoryError, "failed to allocate for enum lsof_file_access_mode");
@@ -397,22 +429,35 @@ static int build_enum_lsof_file_access_mode(PyObject* module) {
     add_enum_value(attrs, "READ_WRITE", LSOF_FILE_ACCESS_READ_WRITE);
 
     struct ModuleState* state = get_lsof_state(module);
-    int ret = create_enum(module, "FileAccessMode", attrs, 
-            state->lsof_file_access_mode_enums, _LSOF_FILE_MAX);
+
+    PyObject* reverse = create_enum(module, "FileAccessMode", attrs, _LSOF_FILE_MAX);
+    state->lsof_file_access_mode_enums = reverse;
+
     Py_DECREF(attrs);
-    return ret;
+    return reverse == NULL ? -1 : 0;
 };
 
-static int build_enums(PyObject* module) {
+static int build_enums(PyObject* module)
+{
+#if 1
     return
         build_enum_lsof_lock_mode(module) == 0 && 
         build_enum_lsof_fd_type(module) == 0 &&
         build_enum_lsof_selection(module) == 0 &&
         build_enum_lsof_file_type(module) == 0 &&
         build_enum_lsof_file_access_mode(module) == 0;
+#else
+        printf("ret %d\n", build_enum_lsof_lock_mode(module));
+        printf("ret %d\n", build_enum_lsof_fd_type(module));
+        printf("ret %d\n", build_enum_lsof_selection(module)) ;
+        printf("ret %d\n", build_enum_lsof_file_type(module)) ;
+        printf("ret %d\n", build_enum_lsof_file_access_mode(module)) ;
+        return -1;
+#endif
 }
 
-static PyObject* decode_dev(uint64_t dev) {
+static PyObject* decode_dev(uint64_t dev) 
+{
     PyObject* dict = PyDict_New();
     if(dict == NULL) {
         PyErr_Format(PyExc_MemoryError, "failed to allocate dict for decode_dev");
@@ -636,8 +681,8 @@ static PyObject* context_gather(ContextObject *self, PyObject *args)
     PyObject* processes = NULL;
     PyObject* selections = NULL;
 
-    PyObject* module = PyType_GetModule(Py_TYPE(self));
-    struct ModuleState* state = PyModule_GetState(module);
+    //PyObject* module = PyType_GetModule(Py_TYPE((PyObject*)(self)));
+    struct ModuleState* state = get_lsof_state_from_self((PyObject*)self);
     printf("grind_processes state %p\n", state);
 
     if (err != LSOF_SUCCESS) {
@@ -782,7 +827,29 @@ static int context_init(ContextObject *self, PyObject *args, PyObject *kwds)
         return -1;
     }
     self->ctx = ctx;
-    printf("context init self %p ctx %p\n", self, self->ctx);
+    printf("context init self %p ctx %p refcnt %ld\n", self, self->ctx, 
+            Py_REFCNT((PyObject*)self));
+    //Py_INCREF(self);
+    return 0;
+}
+
+static void context_finalize(ContextObject *self) 
+{
+    printf("context finalize self %p ctx %p\n", self, self->ctx);
+    // lsof_destroy handles NULL ptr fine
+    lsof_destroy(self->ctx);
+    self->ctx = NULL;
+}
+
+static void context_clear(ContextObject *self)
+{
+    printf("context clear self %p ctx %p\n", self, self->ctx);
+}
+
+static int context_traverse(ContextObject *self, visitproc visit, void *arg)
+{
+    printf("context traverse %p ctx %p\n", self, self->ctx);
+    Py_VISIT(Py_TYPE(self));
     return 0;
 }
 
@@ -790,8 +857,16 @@ static void context_dealloc(ContextObject *self)
 { 
     printf("context destructor self %p ctx %p\n", self, self->ctx);
 
-    // lsof_destroy handles NULL ptr fine
-    lsof_destroy(self->ctx);
+    PyObject* s = (PyObject*)self;
+    if (PyObject_CallFinalizerFromDealloc(s) < 0) {
+        return;
+    }
+
+    assert(self->ctx == NULL);
+    PyTypeObject *tp = Py_TYPE(self);
+    PyObject_GC_UnTrack(s);
+    tp->tp_free(s);
+    Py_DECREF(tp);
 }
 
 static PyMethodDef context_methods[] = {
@@ -810,52 +885,86 @@ static PyMethodDef context_methods[] = {
 static PyType_Slot context_type_slots[] = {
     //{Py_tp_doc, (char*)Writer_Type_doc},
     {Py_tp_init, context_init},
+    // {Py_tp_clear, context_clear},
+    {Py_tp_finalize, context_finalize},
+    {Py_tp_traverse, context_traverse},
     {Py_tp_dealloc, context_dealloc},
     {Py_tp_methods, context_methods},
     {0, NULL}
 };
 
-PyType_Spec Writer_Type_spec = {
+PyType_Spec context_type_spec = {
     .name = "lsof.context",
     .basicsize = sizeof(ContextObject),
-    .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_IMMUTABLETYPE, 
+    .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_HEAPTYPE 
+        | Py_TPFLAGS_HAVE_GC 
+    ,
     .slots = context_type_slots,
 };
 
 static int lsof_exec(PyObject *module) {
     printf("lsof_exec mod=%p\n", module);
 
-    PyObject* foo = PyType_FromModuleAndSpec(module, &Writer_Type_spec, NULL);
-    printf("FOO %p\n", foo);
-    if(PyModule_AddObjectRef(module, "context", foo) < 0) {
+    if(!build_enums(module)) {
         return -1;
     }
 
-    if(!build_enums(module)) {
-        return 0;
+    PyObject* context_type = PyType_FromModuleAndSpec(module, &context_type_spec, NULL);
+    if(context_type == NULL) {
+        return -1;
     }
 
-    printf("state %p\n", get_lsof_state(module));
+    // FIXME: is this needed?
+    if(PyType_Ready((PyTypeObject*)context_type) < 0) {
+        return -1;
+    }
+    printf("lsof_exec: type is %p\n", context_type);
+
+    printf("context refcnt %ld\n", Py_REFCNT(context_type));
+    if(PyModule_AddObject(module, "context", context_type) < 0) {
+        return -1;
+    }
+
+    printf("context refcnt %ld\n", Py_REFCNT(context_type));
+    printf("lsof_exec done \n\n");
 
     return 0;
 }
 
-static int lsof_clear(PyObject *thing) {
-    printf("lsof_clear %p\n", thing);
+static int lsof_traverse(PyObject *module, visitproc visit, void *arg) {
+    struct ModuleState* state = get_lsof_state(module);
+    printf("lsof_traverse module %p state %p\n", module, state);
+
+    // not certain if this is strictly nescessary as these guys only
+    // hold refs to enum values
+    Py_VISIT(state->lsof_file_access_mode_enums);
+    Py_VISIT(state->lsof_lock_mode_enums);
+    Py_VISIT(state->lsof_file_type_enums);
+    Py_VISIT(state->lsof_fd_type_enums);
+    Py_VISIT(state->lsof_selection_type_enums);
     return 0;
 }
 
-static void lsof_free(void *thing) {
-    printf("lsof_free %p\n", thing);
+static int lsof_clear(PyObject *module) {
+    struct ModuleState* state = get_lsof_state(module);
+    printf("lsof_clear module %p state %p\n", module, state);
+
+    Py_XDECREF(state->lsof_file_access_mode_enums);
+    Py_XDECREF(state->lsof_lock_mode_enums);
+    Py_XDECREF(state->lsof_file_type_enums);
+    Py_XDECREF(state->lsof_fd_type_enums);
+    Py_XDECREF(state->lsof_selection_type_enums);
+    return 0;
 }
+
 static PyModuleDef_Slot lsof_slots[] = {
     {Py_mod_exec, lsof_exec},
     {Py_mod_multiple_interpreters, Py_MOD_PER_INTERPRETER_GIL_SUPPORTED},
     {Py_mod_gil, Py_MOD_GIL_NOT_USED},
-//    {Py_mod_state_clear, lsof_state_clear},
     {0, NULL}
 };
 
+    //.flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_BASETYPE | Py_TPFLAGS_IMMUTABLETYPE, 
 static struct PyModuleDef lsof_module = {
     .m_base = PyModuleDef_HEAD_INIT,
     .m_name = "lsof",
@@ -863,10 +972,10 @@ static struct PyModuleDef lsof_module = {
     .m_size = sizeof(struct ModuleState),
     .m_slots = lsof_slots,
     .m_clear = lsof_clear,
-    .m_free = lsof_free,
+    .m_traverse = lsof_traverse,
 };
 
-PyMODINIT_FUNC PyInit_lsof(void) {
+PyMODINIT_FUNC PyInit_lsof() {
     return PyModuleDef_Init(&lsof_module);
 }
 

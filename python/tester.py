@@ -1,15 +1,16 @@
 #!python3
-#import faulthandler
-#faulthandler.enable()
+import faulthandler
+faulthandler.enable()
 
 import tracemalloc
-tracemalloc.start()
+tracemalloc.start(25)
 
 import time
 import os
-import IPython
+#import IPython
 #import json
 import pprint 
+import sys
 
 import lsof
 
@@ -44,8 +45,9 @@ def doit():
     #    print(i)
     #   print()
 
-doit()
+#doit()
 #IPython.embed()
 
+c=None
+#del sys.modules['lsof']
 print("done2")
-tracemalloc.stop()

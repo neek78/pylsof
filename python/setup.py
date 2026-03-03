@@ -151,7 +151,7 @@ def main():
             'Topic :: System :: Operating System',
             'Topic :: System :: Systems Administration',
             'Topic :: Utilities',
-        ],
+        ]
     )
     if setuptools is not None:
         extras_require = {
