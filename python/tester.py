@@ -7,7 +7,7 @@ tracemalloc.start(25)
 
 import time
 import os
-#import IPython
+import IPython
 #import json
 import pprint 
 import sys
@@ -46,7 +46,7 @@ def doit():
     #   print()
 
 #doit()
-#IPython.embed()
+IPython.embed()
 
 c=None
 #del sys.modules['lsof']

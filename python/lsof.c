@@ -3,13 +3,14 @@
  * - avoid forking/blocking as properties
  * - exclude param
  * - select lnk objects smartly
- *   two phase init?
- *   why is m_free not being called?
+ * - convert err return to str in exception messages
+ * - create generic select_process
  */
 
-//#define Py_LIMITED_API 0x030d80000
-#define PY_SSIZE_T_CLEAN
 //#define Py_REF_DEBUG
+//#define Py_LIMITED_API 0x030d80000
+
+#define PY_SSIZE_T_CLEAN
 #include <Python.h>
 
 #include <stdio.h>
@@ -75,8 +76,6 @@ static void fill_str(PyObject* out, const char* key, const char* val) {
 }
 
 static PyObject* get_enum_value(PyObject* enum_list, int idx) {
-    //assert(enums[ft] != NULL);
-    //return enums[ft];
     return PyList_GetItem(enum_list, idx);
 }
 
@@ -100,16 +99,19 @@ static PyObject* get_selection_enum(struct ModuleState* state, enum lsof_selecti
     return get_enum_value(state->lsof_selection_type_enums, e);
 }
 
-static void add_enum_value(PyObject* attrs, const char* name, int value) {
+static int add_enum_value(PyObject* attrs, const char* name, int value) {
     PyObject* py_key = PyUnicode_FromString(name);
     PyObject* py_val = PyLong_FromLong(value);
 
+    int ret = -1;
     if (py_key != NULL && py_val != NULL) {
+        ret = 0;
         PyObject_SetItem(attrs, py_key, py_val);
     }
 
     Py_XDECREF(py_key);
     Py_XDECREF(py_val);
+    return ret;
 }
 
 static PyObject* create_enum(PyObject* module, const char* enum_name, 
@@ -439,21 +441,12 @@ static int build_enum_lsof_file_access_mode(PyObject* module)
 
 static int build_enums(PyObject* module)
 {
-#if 1
     return
         build_enum_lsof_lock_mode(module) == 0 && 
         build_enum_lsof_fd_type(module) == 0 &&
         build_enum_lsof_selection(module) == 0 &&
         build_enum_lsof_file_type(module) == 0 &&
         build_enum_lsof_file_access_mode(module) == 0;
-#else
-        printf("ret %d\n", build_enum_lsof_lock_mode(module));
-        printf("ret %d\n", build_enum_lsof_fd_type(module));
-        printf("ret %d\n", build_enum_lsof_selection(module)) ;
-        printf("ret %d\n", build_enum_lsof_file_type(module)) ;
-        printf("ret %d\n", build_enum_lsof_file_access_mode(module)) ;
-        return -1;
-#endif
 }
 
 static PyObject* decode_dev(uint64_t dev) 
@@ -681,9 +674,8 @@ static PyObject* context_gather(ContextObject *self, PyObject *args)
     PyObject* processes = NULL;
     PyObject* selections = NULL;
 
-    //PyObject* module = PyType_GetModule(Py_TYPE((PyObject*)(self)));
     struct ModuleState* state = get_lsof_state_from_self((PyObject*)self);
-    printf("grind_processes state %p\n", state);
+    //printf("grind_processes state %p\n", state);
 
     if (err != LSOF_SUCCESS) {
         PyErr_Format(PyExc_RuntimeError, "lsof_gather failed, err %d", err);
@@ -706,16 +698,18 @@ static PyObject* context_gather(ContextObject *self, PyObject *args)
     return PyTuple_Pack(2, processes, selections);
 }
 
-static PyObject* context_select_process(ContextObject *self, PyObject *args) 
+static PyObject* context_select_process(ContextObject *self, PyObject *args, PyObject *kw) 
 {
     assert(self->ctx);
     char* command = NULL;
-    // FIXME: add exclude params
-    if (!PyArg_ParseTuple(args, "s", &command))
-        return NULL;
+    int exclude = 0;
 
-    // FIXME: add exclude params
-    enum lsof_error err = lsof_select_process(self->ctx, command, 0);
+    static char *kwlist[] = {"command", "exclude", NULL};
+    if (!PyArg_ParseTupleAndKeywords(args, kw, "s|p", kwlist, &command, &exclude)) {
+        return NULL;
+    }
+
+    enum lsof_error err = lsof_select_process(self->ctx, command, exclude);
     if (err != LSOF_SUCCESS) {
         PyErr_Format(PyExc_RuntimeError, "lsof_select_process failed, err %d", err);
     }
@@ -723,13 +717,15 @@ static PyObject* context_select_process(ContextObject *self, PyObject *args)
     Py_RETURN_NONE;
 }
 
-static PyObject* context_select_process_regex(ContextObject *self, PyObject *args) 
+static PyObject* context_select_process_regex(ContextObject *self, PyObject *args, PyObject *kw) 
 {
     assert(self->ctx);
     char* command_regex = NULL;
-    // FIXME: add exclude params
-    if (!PyArg_ParseTuple(args, "s", &command_regex))
+
+    static char *kwlist[] = {"regex", NULL};
+    if (!PyArg_ParseTupleAndKeywords(args, kw, "s", kwlist, &command_regex)) {
         return NULL;
+    }
 
     enum lsof_error err = lsof_select_process_regex(self->ctx, command_regex);
     if (err != LSOF_SUCCESS) {
@@ -739,16 +735,18 @@ static PyObject* context_select_process_regex(ContextObject *self, PyObject *arg
     Py_RETURN_NONE;
 }
 
-static PyObject* context_select_login(ContextObject *self, PyObject *args) 
+static PyObject* context_select_login(ContextObject *self, PyObject *args, PyObject *kw) 
 {
     assert(self->ctx);
     char* login = NULL;
-    // FIXME: add exclude params
-    if (!PyArg_ParseTuple(args, "s", &login))
-        return NULL;
+    int exclude = 0;
 
-    // FIXME: add exclude params
-    enum lsof_error err = lsof_select_login(self->ctx, login, 0);
+    static char *kwlist[] = {"login", "exclude", NULL};
+    if (!PyArg_ParseTupleAndKeywords(args, kw, "s|p", kwlist, &login, &exclude)) {
+        return NULL;
+    }
+
+    enum lsof_error err = lsof_select_login(self->ctx, login, exclude);
     if (err != LSOF_SUCCESS) {
         PyErr_Format(PyExc_RuntimeError, "lsof_select_login failed, err %d", err);
     }
@@ -756,16 +754,19 @@ static PyObject* context_select_login(ContextObject *self, PyObject *args)
     Py_RETURN_NONE;
 }
 
-static PyObject* context_select_pid(ContextObject *self, PyObject *args) 
+static PyObject* context_select_pid(ContextObject *self, PyObject *args, PyObject *kw) 
 {
     assert(self->ctx);
     pid_t pid;
+    int exclude = 0;
 
     // FIXME: add exclude params
-    if (!PyArg_ParseTuple(args, _Py_PARSE_PID, &pid))
+    static char *kwlist[] = {"pid", "exclude", NULL};
+    if (!PyArg_ParseTupleAndKeywords(args, kw, _Py_PARSE_PID "|p", kwlist, &pid, &exclude)) {
         return NULL;
+    }
 
-    enum lsof_error err = lsof_select_pid(self->ctx, pid, 0);
+    enum lsof_error err = lsof_select_pid(self->ctx, pid, exclude);
     if (err != LSOF_SUCCESS) {
         PyErr_Format(PyExc_RuntimeError, "lsof_select_pid failed, err %d", err);
     }
@@ -773,14 +774,18 @@ static PyObject* context_select_pid(ContextObject *self, PyObject *args)
     Py_RETURN_NONE;
 }
 
-static PyObject* context_select_pgid(ContextObject *self, PyObject *args) 
+static PyObject* context_select_pgid(ContextObject *self, PyObject *args, PyObject *kw) 
 {
     assert(self->ctx);
-    pid_t pgid;
+    pid_t pgid = 0;
+    int exclude = 0;
 
-    // FIXME: add exclude params
-    if (!PyArg_ParseTuple(args, _Py_PARSE_PID, &pgid))
+    static char *kwlist[] = {"pgid", "exclude", NULL};
+    if (!PyArg_ParseTupleAndKeywords(args, kw, _Py_PARSE_PID "|p", kwlist, &pgid, &exclude)) {
         return NULL;
+    }
+
+    printf("select_pgid pgid %u exclude %d\n", pgid, exclude);
 
     enum lsof_error err = lsof_select_pid(self->ctx, pgid, 0);
     if (err != LSOF_SUCCESS) {
@@ -790,14 +795,19 @@ static PyObject* context_select_pgid(ContextObject *self, PyObject *args)
     Py_RETURN_NONE;
 }
 
-static PyObject* context_select_uid(ContextObject *self, PyObject *args) 
+static PyObject* context_select_uid(ContextObject *self, PyObject *args, PyObject *kw) 
 {
     assert(self->ctx);
-    uid_t uid;
+    uid_t uid = 0;
+    int exclude = 0;
 
-    // FIXME: add exclude params
-    if (!PyArg_ParseTuple(args, _Py_PARSE_PID, &uid))
+    static char *kwlist[] = {"uid", "exclude", NULL};
+
+    if(!PyArg_ParseTupleAndKeywords(args, kw, "i|p", kwlist, &uid, &exclude)) {
         return NULL;
+    }
+
+    printf("select_uid uid %u exclude %d\n", uid, exclude);
 
     enum lsof_error err = lsof_select_uid(self->ctx, uid, 0);
     if (err != LSOF_SUCCESS) {
@@ -821,6 +831,8 @@ static PyObject* context_logic_and(ContextObject *self, PyObject *args)
 
 static int context_init(ContextObject *self, PyObject *args, PyObject *kwds)
 {
+    // FIXME: reject all args
+    //
     struct lsof_context* ctx = lsof_new();
     if (ctx == NULL) {
         PyErr_Format(PyExc_MemoryError, "failed to allocate a context");
@@ -829,33 +841,29 @@ static int context_init(ContextObject *self, PyObject *args, PyObject *kwds)
     self->ctx = ctx;
     printf("context init self %p ctx %p refcnt %ld\n", self, self->ctx, 
             Py_REFCNT((PyObject*)self));
-    //Py_INCREF(self);
+
     return 0;
 }
 
 static void context_finalize(ContextObject *self) 
 {
     printf("context finalize self %p ctx %p\n", self, self->ctx);
-    // lsof_destroy handles NULL ptr fine
+
+    // lsof_destroy() handles NULL ptr 
     lsof_destroy(self->ctx);
     self->ctx = NULL;
 }
 
-static void context_clear(ContextObject *self)
-{
-    printf("context clear self %p ctx %p\n", self, self->ctx);
-}
-
 static int context_traverse(ContextObject *self, visitproc visit, void *arg)
 {
-    printf("context traverse %p ctx %p\n", self, self->ctx);
+    // printf("context traverse %p ctx %p\n", self, self->ctx);
     Py_VISIT(Py_TYPE(self));
     return 0;
 }
 
 static void context_dealloc(ContextObject *self)
 { 
-    printf("context destructor self %p ctx %p\n", self, self->ctx);
+    printf("context dealloc self %p ctx %p\n", self, self->ctx);
 
     PyObject* s = (PyObject*)self;
     if (PyObject_CallFinalizerFromDealloc(s) < 0) {
@@ -863,6 +871,7 @@ static void context_dealloc(ContextObject *self)
     }
 
     assert(self->ctx == NULL);
+
     PyTypeObject *tp = Py_TYPE(self);
     PyObject_GC_UnTrack(s);
     tp->tp_free(s);
@@ -870,13 +879,18 @@ static void context_dealloc(ContextObject *self)
 }
 
 static PyMethodDef context_methods[] = {
-    {"select_pid", (PyCFunction) context_select_pid, METH_VARARGS, "select_pid desc"},
-    {"select_pgid", (PyCFunction) context_select_pgid, METH_VARARGS, "select_pgid desc"},
-    {"select_uid", (PyCFunction) context_select_uid, METH_VARARGS, "select_uid desc"},
-    {"select_process", (PyCFunction) context_select_process, METH_VARARGS, "select_process desc"},
-    {"select_process_regex", (PyCFunction) context_select_process_regex, METH_VARARGS, 
+    {"select_pid", (PyCFunction) context_select_pid, METH_VARARGS | METH_KEYWORDS, 
+        "select_pid desc"},
+    {"select_pgid", (PyCFunction) context_select_pgid, METH_VARARGS | METH_KEYWORDS, 
+        "select_pgid desc"},
+    {"select_uid", (PyCFunction) context_select_uid, METH_VARARGS | METH_KEYWORDS, 
+        "select_uid desc"},
+    {"select_process", (PyCFunction) context_select_process, METH_VARARGS | METH_KEYWORDS, 
+        "select_process desc"},
+    {"select_process_regex", (PyCFunction) context_select_process_regex, METH_VARARGS | METH_KEYWORDS, 
         "select_process_regex desc"},
-    {"select_login", (PyCFunction) context_select_login, METH_VARARGS, "select_login desc"},
+    {"select_login", (PyCFunction) context_select_login, METH_VARARGS | METH_KEYWORDS,
+        "select_login desc"},
     {"logic_and", (PyCFunction) context_logic_and, METH_NOARGS, "logic_and desc"},
     {"gather", (PyCFunction) context_gather , METH_NOARGS, "gather desc"},
     {NULL, NULL, 0, NULL} 
@@ -885,7 +899,6 @@ static PyMethodDef context_methods[] = {
 static PyType_Slot context_type_slots[] = {
     //{Py_tp_doc, (char*)Writer_Type_doc},
     {Py_tp_init, context_init},
-    // {Py_tp_clear, context_clear},
     {Py_tp_finalize, context_finalize},
     {Py_tp_traverse, context_traverse},
     {Py_tp_dealloc, context_dealloc},
@@ -896,9 +909,8 @@ static PyType_Slot context_type_slots[] = {
 PyType_Spec context_type_spec = {
     .name = "lsof.context",
     .basicsize = sizeof(ContextObject),
-    .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE | Py_TPFLAGS_HEAPTYPE 
-        | Py_TPFLAGS_HAVE_GC 
-    ,
+    .flags = Py_TPFLAGS_DEFAULT | Py_TPFLAGS_IMMUTABLETYPE | 
+        Py_TPFLAGS_HEAPTYPE | Py_TPFLAGS_HAVE_GC,
     .slots = context_type_slots,
 };
 
@@ -914,13 +926,14 @@ static int lsof_exec(PyObject *module) {
         return -1;
     }
 
-    // FIXME: is this needed?
     if(PyType_Ready((PyTypeObject*)context_type) < 0) {
         return -1;
     }
+
     printf("lsof_exec: type is %p\n", context_type);
 
     printf("context refcnt %ld\n", Py_REFCNT(context_type));
+
     if(PyModule_AddObject(module, "context", context_type) < 0) {
         return -1;
     }
