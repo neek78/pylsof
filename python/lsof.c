@@ -705,13 +705,12 @@ static PyObject* context_select(ContextObject *self, PyObject *args, PyObject *k
         return NULL;
     }
 
-    int kw_size = PyDict_Size(kw);
-    if (kw_size < 0) {
+    // yes, both these cases can happen...
+    if (kw == NULL || PyDict_Size(kw) == 0) {
         PyErr_Format(PyExc_ValueError, "at least one kw arg required");
         return NULL;
     }
 
-    printf("select: got %d kwargs\n", kw_size);
     int required_params = 2;
 
     // did we get an exclude param?
@@ -725,7 +724,7 @@ static PyObject* context_select(ContextObject *self, PyObject *args, PyObject *k
 
     printf("exclude %d \n",exclude);
 
-    if (kw_size != required_params) {
+    if (PyDict_Size(kw) != required_params) {
         PyErr_Format(PyExc_ValueError, "soz");
         return NULL;
     }
@@ -765,6 +764,7 @@ static PyObject* context_select(ContextObject *self, PyObject *args, PyObject *k
         printf("select_pgid pgid %u exclude %d\n", pgid, exclude);
 
         err = lsof_select_pgid(self->ctx, pgid, exclude);
+
     } else {
         // unknown param
         PyErr_Format(PyExc_ValueError, "soz2");
@@ -849,8 +849,22 @@ static PyObject* context_logic_and(ContextObject *self, PyObject *args)
 
 static int context_init(ContextObject *self, PyObject *args, PyObject *kwds)
 {
-    // FIXME: reject all args
-    //
+    // reject all parameters
+    int fail = 0;
+    if (PyTuple_Size((PyObject*)args) > 0) {
+        fail = 1;
+    }
+    // you can get either a NULL or a zero size dict here
+    if (kwds != NULL) {
+        if (PyDict_Size(kwds) > 0) {
+            fail = 1;
+        }
+    }
+    if (fail) {
+        PyErr_Format(PyExc_ValueError, "context __init__ takes no parameters");
+        return -1;
+    }
+
     struct lsof_context* ctx = lsof_new();
     if (ctx == NULL) {
         PyErr_Format(PyExc_MemoryError, "failed to allocate a context");
