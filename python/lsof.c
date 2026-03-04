@@ -22,6 +22,16 @@
 
 #include "../include/lsof.h"
 
+const char* lsof_error_to_str(enum lsof_error e) 
+{
+    switch(e) {
+        case LSOF_SUCCESS:                return "Success";
+        case LSOF_ERROR_INVALID_ARGUMENT: return "Invalid argument";
+        case LSOF_ERROR_NO_MEMORY:        return "No memory";
+        case LSOF_ERROR_UNSUPPORTED:      return "Unsupported operation";
+    };
+};
+
 typedef struct {
     PyObject_HEAD
     struct lsof_context* ctx;
@@ -698,8 +708,39 @@ static PyObject* context_gather(ContextObject *self, PyObject *args)
     return PyTuple_Pack(2, processes, selections);
 }
 
+static int select_filename(ContextObject *self, PyObject* value,
+        int has_regex, int exclude, enum lsof_error* err) 
+{
+    *err = LSOF_SUCCESS;
+
+    // assume command uses the FS encoding, I guess
+    PyObject* bytes = PyUnicode_EncodeFSDefault(value);
+    if (bytes == NULL) {
+        return -1;
+    }
+
+    char* cmd = PyBytes_AsString(bytes);
+    if (cmd == NULL) {
+        Py_DECREF(bytes);
+        return -1;
+    }
+
+    printf("select_command cmd %s has_regex %d exclude %d\n", cmd, has_regex, exclude);
+    if (has_regex) {
+        *err = lsof_select_process(self->ctx, cmd, exclude);
+    } else {
+        *err = lsof_select_process_regex(self->ctx, cmd);
+    }
+
+    Py_DECREF(bytes);
+
+    return 1;
+}
+
 static PyObject* context_select(ContextObject *self, PyObject *args, PyObject *kw) 
 {
+    assert(self->ctx);
+
     if (PyTuple_Size(args) > 0) {
         PyErr_Format(PyExc_ValueError, "select only takes keyword arguments");
         return NULL;
@@ -711,7 +752,7 @@ static PyObject* context_select(ContextObject *self, PyObject *args, PyObject *k
         return NULL;
     }
 
-    int required_params = 2;
+    int required_param_count = 2;
 
     // did we get an exclude param?
     int exclude = 0;
@@ -719,22 +760,42 @@ static PyObject* context_select(ContextObject *self, PyObject *args, PyObject *k
     if (v != NULL) {
         exclude = PyLong_AsInt(v) != 0;
     } else {
-        required_params--;
+        required_param_count--;
     }
 
     printf("exclude %d \n",exclude);
 
-    if (PyDict_Size(kw) != required_params) {
-        PyErr_Format(PyExc_ValueError, "soz");
+    if (PyDict_Size(kw) != required_param_count) {
+        PyErr_Format(PyExc_ValueError, "exactly one filter parameter should be specified");
         return NULL;
     }
 
     PyObject* val = NULL;
     enum lsof_error err = LSOF_SUCCESS;
 
-    if((val = PyDict_GetItemString(kw, "command"))) {
-        char* cmd = NULL;
-        //Py_BuildValue("s", &cmd);
+    if ((val = PyDict_GetItemString(kw, "command"))) {
+        if(!select_filename(self, val, 0, exclude, &err)) {
+            return NULL;
+        }
+
+    } else if ((val = PyDict_GetItemString(kw, "command_regex"))) {
+        // FIXME: error if exclude param is set
+        if(!select_filename(self, val, 1, 0, &err)) {
+            return NULL;
+        }
+
+    } else if ((val = PyDict_GetItemString(kw, "login"))) {
+        // FIXME is this the correct encoding here?
+        const char* login= PyUnicode_AsUTF8AndSize(val, NULL);
+        if (login== NULL) {
+            return NULL;
+        }
+
+        printf("select_login login %s exclude %d\n", login, exclude);
+
+        // sigh.. cast away the const
+        err = lsof_select_login(self->ctx, (char*)login, exclude);
+
     } else if ((val = PyDict_GetItemString(kw, "uid"))) {
         uint32_t uid = PyLong_AsUnsignedLong(val);
         if (PyErr_Occurred()) {
@@ -772,64 +833,9 @@ static PyObject* context_select(ContextObject *self, PyObject *args, PyObject *k
     }
 
     if (err != LSOF_SUCCESS) {
-        PyErr_Format(PyExc_RuntimeError, "lsof_select_uid failed, err %d", err);
+        PyErr_Format(PyExc_RuntimeError, "select failed, err %d %s", 
+                err, lsof_error_to_str(err));
         return NULL;
-    }
-
-    Py_RETURN_NONE;
-}
-
-static PyObject* context_select_process(ContextObject *self, PyObject *args, PyObject *kw) 
-{
-    assert(self->ctx);
-    char* command = NULL;
-    int exclude = 0;
-
-    static char *kwlist[] = {"command", "exclude", NULL};
-    if (!PyArg_ParseTupleAndKeywords(args, kw, "s|p", kwlist, &command, &exclude)) {
-        return NULL;
-    }
-
-    enum lsof_error err = lsof_select_process(self->ctx, command, exclude);
-    if (err != LSOF_SUCCESS) {
-        PyErr_Format(PyExc_RuntimeError, "lsof_select_process failed, err %d", err);
-    }
-
-    Py_RETURN_NONE;
-}
-
-static PyObject* context_select_process_regex(ContextObject *self, PyObject *args, PyObject *kw) 
-{
-    assert(self->ctx);
-    char* command_regex = NULL;
-
-    static char *kwlist[] = {"regex", NULL};
-    if (!PyArg_ParseTupleAndKeywords(args, kw, "s", kwlist, &command_regex)) {
-        return NULL;
-    }
-
-    enum lsof_error err = lsof_select_process_regex(self->ctx, command_regex);
-    if (err != LSOF_SUCCESS) {
-        PyErr_Format(PyExc_RuntimeError, "lsof_select_process_regex failed, err %d", err);
-    }
-
-    Py_RETURN_NONE;
-}
-
-static PyObject* context_select_login(ContextObject *self, PyObject *args, PyObject *kw) 
-{
-    assert(self->ctx);
-    char* login = NULL;
-    int exclude = 0;
-
-    static char *kwlist[] = {"login", "exclude", NULL};
-    if (!PyArg_ParseTupleAndKeywords(args, kw, "s|p", kwlist, &login, &exclude)) {
-        return NULL;
-    }
-
-    enum lsof_error err = lsof_select_login(self->ctx, login, exclude);
-    if (err != LSOF_SUCCESS) {
-        PyErr_Format(PyExc_RuntimeError, "lsof_select_login failed, err %d", err);
     }
 
     Py_RETURN_NONE;
@@ -850,18 +856,9 @@ static PyObject* context_logic_and(ContextObject *self, PyObject *args)
 static int context_init(ContextObject *self, PyObject *args, PyObject *kwds)
 {
     // reject all parameters
-    int fail = 0;
-    if (PyTuple_Size((PyObject*)args) > 0) {
-        fail = 1;
-    }
-    // you can get either a NULL or a zero size dict here
-    if (kwds != NULL) {
-        if (PyDict_Size(kwds) > 0) {
-            fail = 1;
-        }
-    }
-    if (fail) {
-        PyErr_Format(PyExc_ValueError, "context __init__ takes no parameters");
+    // you can get either a kwds == NULL or a zero size kwds dict here
+    if (PyTuple_Size((PyObject*)args) > 0 || (kwds != NULL && PyDict_Size(kwds) > 0)) {
+        PyErr_Format(PyExc_ValueError, "context __init__() takes no parameters");
         return -1;
     }
 
@@ -913,19 +910,13 @@ static void context_dealloc(ContextObject *self)
 static PyMethodDef context_methods[] = {
     {"select", (PyCFunction) context_select, METH_VARARGS | METH_KEYWORDS, 
         "select_pid desc"},
-    {"select_process", (PyCFunction) context_select_process, METH_VARARGS | METH_KEYWORDS, 
-        "select_process desc"},
-    {"select_process_regex", (PyCFunction) context_select_process_regex, METH_VARARGS | METH_KEYWORDS, 
-        "select_process_regex desc"},
-    {"select_login", (PyCFunction) context_select_login, METH_VARARGS | METH_KEYWORDS,
-        "select_login desc"},
-    {"logic_and", (PyCFunction) context_logic_and, METH_NOARGS, "logic_and desc"},
     {"gather", (PyCFunction) context_gather , METH_NOARGS, "gather desc"},
+    {"logic_and", (PyCFunction) context_logic_and, METH_NOARGS, "logic_and desc"},
     {NULL, NULL, 0, NULL} 
 };
 
 static PyType_Slot context_type_slots[] = {
-    //{Py_tp_doc, (char*)Writer_Type_doc},
+    //{Py_tp_doc, (char*)context_doc},
     {Py_tp_init, context_init},
     {Py_tp_finalize, context_finalize},
     {Py_tp_traverse, context_traverse},
