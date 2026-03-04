@@ -731,16 +731,51 @@ static PyObject* context_select(ContextObject *self, PyObject *args, PyObject *k
     }
 
     PyObject* val = NULL;
+    enum lsof_error err = LSOF_SUCCESS;
+
     if((val = PyDict_GetItemString(kw, "command"))) {
         char* cmd = NULL;
-        Py_BuildValue("s", &cmd);
-    } else if((val = PyDict_GetItemString(kw, "uid"))) {
-    } else if((val = PyDict_GetItemString(kw, "pid"))) {
+        //Py_BuildValue("s", &cmd);
+    } else if ((val = PyDict_GetItemString(kw, "uid"))) {
+        uint32_t uid = PyLong_AsUnsignedLong(val);
+        if (PyErr_Occurred()) {
+            return NULL;
+        }
 
+        printf("select_uid uid %u exclude %d\n", uid, exclude);
+
+        err = lsof_select_uid(self->ctx, uid, exclude);
+
+    } else if ((val = PyDict_GetItemString(kw, "pid"))) {
+        pid_t pid = PyLong_AsPid(val);
+        if (PyErr_Occurred()) {
+            return NULL;
+        }
+
+        printf("select_pid pid %u exclude %d\n", pid, exclude);
+
+        err = lsof_select_pid(self->ctx, pid, exclude);
+
+    } else if ((val = PyDict_GetItemString(kw, "pgid"))) {
+        pid_t pgid = PyLong_AsPid(val);
+        if (PyErr_Occurred()) {
+            return NULL;
+        }
+
+        printf("select_pgid pgid %u exclude %d\n", pgid, exclude);
+
+        err = lsof_select_pgid(self->ctx, pgid, exclude);
     } else {
+        // unknown param
         PyErr_Format(PyExc_ValueError, "soz2");
         return NULL;
     }
+
+    if (err != LSOF_SUCCESS) {
+        PyErr_Format(PyExc_RuntimeError, "lsof_select_uid failed, err %d", err);
+        return NULL;
+    }
+
     Py_RETURN_NONE;
 }
 
