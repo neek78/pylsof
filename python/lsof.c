@@ -835,69 +835,6 @@ static PyObject* context_select_login(ContextObject *self, PyObject *args, PyObj
     Py_RETURN_NONE;
 }
 
-static PyObject* context_select_pid(ContextObject *self, PyObject *args, PyObject *kw) 
-{
-    assert(self->ctx);
-    pid_t pid;
-    int exclude = 0;
-
-    // FIXME: add exclude params
-    static char *kwlist[] = {"pid", "exclude", NULL};
-    if (!PyArg_ParseTupleAndKeywords(args, kw, _Py_PARSE_PID "|p", kwlist, &pid, &exclude)) {
-        return NULL;
-    }
-
-    enum lsof_error err = lsof_select_pid(self->ctx, pid, exclude);
-    if (err != LSOF_SUCCESS) {
-        PyErr_Format(PyExc_RuntimeError, "lsof_select_pid failed, err %d", err);
-    }
-
-    Py_RETURN_NONE;
-}
-
-static PyObject* context_select_pgid(ContextObject *self, PyObject *args, PyObject *kw) 
-{
-    assert(self->ctx);
-    pid_t pgid = 0;
-    int exclude = 0;
-
-    static char *kwlist[] = {"pgid", "exclude", NULL};
-    if (!PyArg_ParseTupleAndKeywords(args, kw, _Py_PARSE_PID "|p", kwlist, &pgid, &exclude)) {
-        return NULL;
-    }
-
-    printf("select_pgid pgid %u exclude %d\n", pgid, exclude);
-
-    enum lsof_error err = lsof_select_pid(self->ctx, pgid, 0);
-    if (err != LSOF_SUCCESS) {
-        PyErr_Format(PyExc_RuntimeError, "lsof_select_pgid failed, err %d", err);
-    }
-
-    Py_RETURN_NONE;
-}
-
-static PyObject* context_select_uid(ContextObject *self, PyObject *args, PyObject *kw) 
-{
-    assert(self->ctx);
-    uid_t uid = 0;
-    int exclude = 0;
-
-    static char *kwlist[] = {"uid", "exclude", NULL};
-
-    if(!PyArg_ParseTupleAndKeywords(args, kw, "i|p", kwlist, &uid, &exclude)) {
-        return NULL;
-    }
-
-    printf("select_uid uid %u exclude %d\n", uid, exclude);
-
-    enum lsof_error err = lsof_select_uid(self->ctx, uid, 0);
-    if (err != LSOF_SUCCESS) {
-        PyErr_Format(PyExc_RuntimeError, "lsof_select_uid failed, err %d", err);
-    }
-
-    Py_RETURN_NONE;
-}
-
 static PyObject* context_logic_and(ContextObject *self, PyObject *args) 
 {
     assert(self->ctx);
@@ -962,12 +899,6 @@ static void context_dealloc(ContextObject *self)
 static PyMethodDef context_methods[] = {
     {"select", (PyCFunction) context_select, METH_VARARGS | METH_KEYWORDS, 
         "select_pid desc"},
-    {"select_pid", (PyCFunction) context_select_pid, METH_VARARGS | METH_KEYWORDS, 
-        "select_pid desc"},
-    {"select_pgid", (PyCFunction) context_select_pgid, METH_VARARGS | METH_KEYWORDS, 
-        "select_pgid desc"},
-    {"select_uid", (PyCFunction) context_select_uid, METH_VARARGS | METH_KEYWORDS, 
-        "select_uid desc"},
     {"select_process", (PyCFunction) context_select_process, METH_VARARGS | METH_KEYWORDS, 
         "select_process desc"},
     {"select_process_regex", (PyCFunction) context_select_process_regex, METH_VARARGS | METH_KEYWORDS, 
