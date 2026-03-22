@@ -187,6 +187,8 @@ extern void print_init(struct lsof_context *ctx);
 extern void printname(struct lsof_context *ctx, int nl);
 extern char *print_kptr(KA_T kp, char *buf, size_t bufl);
 extern int print_proc(struct lsof_context *ctx);
+extern void json_open_envelope(void);
+extern void json_close_envelope(void);
 extern void fd_to_string(enum lsof_fd_type fd_type, int fd_num, char *buf);
 extern void printrawaddr(struct lsof_context *ctx, struct sockaddr *sa);
 extern void print_tcptpi(struct lsof_context *ctx, int nl);
@@ -214,6 +216,8 @@ extern void usage(struct lsof_context *ctx, int err, int fh, int version);
 extern int util_strftime(char *fmtr, int fmtl, char *fmt);
 extern int vfy_dev(struct lsof_context *ctx, struct l_dev *dp);
 extern char *x2dev(char *s, dev_t *d);
+extern int grow_array(void **array_ptr, int *cap, size_t elem_size,
+                      int growth_count);
 
 #    if defined(HASBLKDEV)
 extern void find_bl_ino(struct lsof_context *ctx);

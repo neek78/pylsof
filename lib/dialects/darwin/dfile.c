@@ -153,7 +153,7 @@ void enter_vnode_info(
      */
     vip->vip_path[sizeof(vip->vip_path) - 1] = '\0';
     if (vip->vip_path[0] != '\0') {
-        Lf->V_path = mkstrcpy(vip->vip_path, (MALLOC_S *)NULL);
+        enter_nm(ctx, vip->vip_path);
     }
     /*
      * Save node number.
@@ -203,10 +203,6 @@ void enter_vnode_info(
     /*
      * Enter name characters.
      */
-    if(!Namech[0]) {
-        snpf(Namech, Namechl, "%s", Lf->V_path);
-    }
-
     if (!Lf->nm && Namech[0])
         enter_nm(ctx, Namech);
 }
@@ -246,17 +242,6 @@ void err2nm(struct lsof_context *ctx, /* context */
 }
 
 /*
- * print_v_path() -- print vnode's path
- */
-int print_v_path(struct lsof_context *ctx, struct lfile *lf) {
-    if (lf->V_path) {
-        safestrprt(lf->V_path, stdout, 0);
-        return (1);
-    }
-    return (0);
-}
-
-/*
  * process_atalk() -- process an Apple Talk file
  */
 void process_atalk(struct lsof_context *ctx, /* context */
@@ -279,7 +264,7 @@ void process_fsevents(struct lsof_context *ctx, /* context */
 
 /*
  *
- * process_fsevents() -- process network policy a file
+ * process_fsevents() -- process a network policy file
  * see also -
  https://github.com/apple-opensource/lsof/blob/da09c8c6436286e5bd8c400b42e86b54404f12a7/lsof/dialects/darwin/libproc/dnetpolicy.c
  */
