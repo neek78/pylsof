@@ -85,8 +85,10 @@ static void fill_str(PyObject* out, const char* key, const char* val) {
     Py_XDECREF(v);
 }
 
-static PyObject* get_enum_value(PyObject* enum_list, int idx) {
-    return PyList_GetItem(enum_list, idx);
+static PyObject* get_enum_value(PyObject* enum_type, int idx) {
+    assert(enum_type);
+    PyObject *enum_instance = PyObject_CallFunction(enum_type, "(i)", idx);
+    return enum_instance;
 }
 
 static PyObject* get_file_access_mode(struct ModuleState* state, enum lsof_file_access_mode e) {
@@ -109,7 +111,10 @@ static PyObject* get_selection_enum(struct ModuleState* state, enum lsof_selecti
     return get_enum_value(state->lsof_selection_type_enums, e);
 }
 
-static int add_enum_value(PyObject* attrs, const char* name, int value) {
+static int add_enum_value(PyObject* attrs, const char* name, int value, const char* docstring) {
+    assert(attrs != NULL);
+    assert(name != NULL);
+
     PyObject* py_key = PyUnicode_FromString(name);
     PyObject* py_val = PyLong_FromLong(value);
 
@@ -117,6 +122,8 @@ static int add_enum_value(PyObject* attrs, const char* name, int value) {
     if (py_key != NULL && py_val != NULL) {
         ret = 0;
         PyObject_SetItem(attrs, py_key, py_val);
+    } else {
+        PyErr_NoMemory();
     }
 
     Py_XDECREF(py_key);
@@ -124,70 +131,58 @@ static int add_enum_value(PyObject* attrs, const char* name, int value) {
     return ret;
 }
 
-static PyObject* make_reverse_enum(PyObject* this_enum_type, PyObject* values, int max_enum_value)
+static PyObject* create_enum_internal(PyObject* module, const char* py_typename, 
+        const char* enum_name, PyObject* values) 
 {
-    PyObject* key = NULL;
-    PyObject* value = NULL;
-    Py_ssize_t pos = 0;
-
-    PyObject* ret = PyList_New(max_enum_value + 1);
-    if (ret == NULL) {
-        PyErr_Format(PyExc_MemoryError, "failed to alloc enum reverse list"); 
-        return NULL;
-    }
-
-    while (PyDict_Next(values, &pos, &key, &value)) {
-        long idx = PyLong_AsLong(value);
-        PyObject* e = PyObject_GetAttr(this_enum_type, key);
-        // FIXME: check item's not already set
-        // FIXME: check error return
-        PyList_SetItem(ret, idx, e);
-    }
-    return ret;
-}
-
-static PyObject* create_enum(PyObject* module, const char* enum_name, 
-        PyObject* values, int max_enum_value)
-{
-    PyObject* ret = NULL;
     PyObject* name = NULL, *args = NULL, *enum_mod = NULL;
-    PyObject* enum_type = NULL, *this_enum_type = NULL;
+    PyObject* enum_type = NULL, *this_enum_obj= NULL;
 
     name = PyUnicode_FromString(enum_name);
     args = PyTuple_Pack(2, name, values);
-    enum_mod = PyImport_ImportModule("enum");
 
-    if (name == NULL || args == NULL || enum_mod == NULL) {
+    if (name == NULL || args == NULL) {
+        PyErr_NoMemory();
         goto out;
     }
 
-    enum_type = PyObject_GetAttrString(enum_mod, "Enum");
+    enum_mod = PyImport_ImportModule("enum");
+    if (enum_mod == NULL) {
+        PyErr_Format(PyExc_ValueError, "create_enum_internal couldn't get enum module ref"); 
+        goto out;
+    }
+
+    enum_type = PyObject_GetAttrString(enum_mod, py_typename);
     if (enum_type == NULL) {
+        PyErr_Format(PyExc_TypeError, 
+            "create_enum_internal couldn't find type '%s' in enum mod", py_typename); 
         goto out;
     }
     
-    this_enum_type = PyObject_Call(enum_type, args, NULL);
-    if (this_enum_type == NULL) {
+    this_enum_obj = PyObject_Call(enum_type, args, NULL);
+    if (this_enum_obj == NULL) {
+        // exception should already be raised..
         goto out;
     }
 
     // Ok, enum is built.. thwack it in the module.
-    if (PyObject_SetAttr(module, name, this_enum_type) < 0) {
-        goto out;
+    if (PyObject_SetAttr(module, name, this_enum_obj) < 0) {
+        PyErr_Format(PyExc_RuntimeError, "failed to add object to module");
+        Py_CLEAR(this_enum_obj);
     }
 
-    // now we've created the "forward enum", create a reverse one 
-    // i.e. mapping into to enum value
-    ret = make_reverse_enum(this_enum_type, values, max_enum_value);
-    
 out:
     Py_XDECREF(name);
     Py_XDECREF(args);
     Py_XDECREF(enum_mod);
     Py_XDECREF(enum_type);
-    Py_XDECREF(this_enum_type);
-    return ret;
+    return this_enum_obj;
 }
+
+static PyObject* create_enum(PyObject* module, const char* enum_name, PyObject* values)
+{
+    return create_enum_internal(module, "Enum", enum_name, values);
+}
+
 
 static int build_enum_lsof_lock_mode(PyObject* module) 
 {
@@ -197,20 +192,20 @@ static int build_enum_lsof_lock_mode(PyObject* module)
         return -1;
     }
 
-    add_enum_value(attrs, "NONE", LSOF_LOCK_NONE);
-    add_enum_value(attrs, "UNKNOWN", LSOF_LOCK_UNKNOWN);
-    add_enum_value(attrs, "READ_PARTIAL", LSOF_LOCK_READ_PARTIAL);
-    add_enum_value(attrs, "READ_FULL", LSOF_LOCK_READ_FULL);
-    add_enum_value(attrs, "WRITE_PARTIAL", LSOF_LOCK_WRITE_PARTIAL);
-    add_enum_value(attrs, "WRITE_FULL", LSOF_LOCK_WRITE_FULL);
-    add_enum_value(attrs, "READ_WRITE", LSOF_LOCK_READ_WRITE);
-    add_enum_value(attrs, "SOLARIS_NFS", LSOF_LOCK_SOLARIS_NFS);
-    add_enum_value(attrs, "SCO_PARTIAL", LSOF_LOCK_SCO_PARTIAL);
-    add_enum_value(attrs, "SCO_FULL", LSOF_LOCK_SCO_FULL);
+    add_enum_value(attrs, "NONE", LSOF_LOCK_NONE, "");
+    add_enum_value(attrs, "UNKNOWN", LSOF_LOCK_UNKNOWN, "");
+    add_enum_value(attrs, "READ_PARTIAL", LSOF_LOCK_READ_PARTIAL, "");
+    add_enum_value(attrs, "READ_FULL", LSOF_LOCK_READ_FULL, "");
+    add_enum_value(attrs, "WRITE_PARTIAL", LSOF_LOCK_WRITE_PARTIAL, "");
+    add_enum_value(attrs, "WRITE_FULL", LSOF_LOCK_WRITE_FULL, "");
+    add_enum_value(attrs, "READ_WRITE", LSOF_LOCK_READ_WRITE, "");
+    add_enum_value(attrs, "SOLARIS_NFS", LSOF_LOCK_SOLARIS_NFS, "");
+    add_enum_value(attrs, "SCO_PARTIAL", LSOF_LOCK_SCO_PARTIAL, "");
+    add_enum_value(attrs, "SCO_FULL", LSOF_LOCK_SCO_FULL, "");
 
     struct ModuleState* state = get_lsof_state(module);
 
-    PyObject* reverse = create_enum(module, "LockMode", attrs, _LSOF_LOCK_MAX);
+    PyObject* reverse = create_enum(module, "LockMode", attrs);
     state->lsof_lock_mode_enums = reverse;
 
     Py_DECREF(attrs);
@@ -225,30 +220,30 @@ static int build_enum_lsof_fd_type(PyObject* module)
         return -1;
     }
 
-    add_enum_value(attrs, "NUMERIC", LSOF_FD_NUMERIC);
-    add_enum_value(attrs, "UNKNOWN", LSOF_FD_UNKNOWN);
-    add_enum_value(attrs, "CWD", LSOF_FD_CWD);
-    add_enum_value(attrs, "ERROR", LSOF_FD_ERROR);
-    add_enum_value(attrs, "NOFD", LSOF_FD_NOFD);
-    add_enum_value(attrs, "ROOT_DIR", LSOF_FD_ROOT_DIR);
-    add_enum_value(attrs, "PARENT_DIR", LSOF_FD_PARENT_DIR);
-    add_enum_value(attrs, "PARENT_TEXT", LSOF_FD_PROGRAM_TEXT);
-    add_enum_value(attrs, "LIBRARY_TEXT", LSOF_FD_LIBRARY_TEXT);
-    add_enum_value(attrs, "MEMORY", LSOF_FD_MEMORY);
-    add_enum_value(attrs, "DELETED", LSOF_FD_DELETED);
-    add_enum_value(attrs, "FILEPORT", LSOF_FD_FILEPORT);
-    add_enum_value(attrs, "TASK_CWD", LSOF_FD_TASK_CWD);
-    add_enum_value(attrs, "CTTY", LSOF_FD_CTTY);
-    add_enum_value(attrs, "JAIL_DIR", LSOF_FD_JAIL_DIR);
-    add_enum_value(attrs, "VIRTUAL_8086", LSOF_FD_VIRTUAL_8086);
-    add_enum_value(attrs, "MERGE_386", LSOF_FD_MERGE_386);
-    add_enum_value(attrs, "MMAP_DEVICE", LSOF_FD_MMAP_DEVICE);
-    add_enum_value(attrs, "LIBRARY_REF", LSOF_FD_LIBRARY_REF);
-    add_enum_value(attrs, "MMAP_UNKNOWN", LSOF_FD_MMAP_UNKNOWN);
-    add_enum_value(attrs, "REGION_UNKNOWN", LSOF_FD_PREGION_UNKNOWN);
+    add_enum_value(attrs, "NUMERIC", LSOF_FD_NUMERIC, "");
+    add_enum_value(attrs, "UNKNOWN", LSOF_FD_UNKNOWN, "");
+    add_enum_value(attrs, "CWD", LSOF_FD_CWD, "");
+    add_enum_value(attrs, "ERROR", LSOF_FD_ERROR, "");
+    add_enum_value(attrs, "NOFD", LSOF_FD_NOFD, "");
+    add_enum_value(attrs, "ROOT_DIR", LSOF_FD_ROOT_DIR, "");
+    add_enum_value(attrs, "PARENT_DIR", LSOF_FD_PARENT_DIR, "");
+    add_enum_value(attrs, "PARENT_TEXT", LSOF_FD_PROGRAM_TEXT, "");
+    add_enum_value(attrs, "LIBRARY_TEXT", LSOF_FD_LIBRARY_TEXT, "");
+    add_enum_value(attrs, "MEMORY", LSOF_FD_MEMORY, "");
+    add_enum_value(attrs, "DELETED", LSOF_FD_DELETED, "");
+    add_enum_value(attrs, "FILEPORT", LSOF_FD_FILEPORT, "");
+    add_enum_value(attrs, "TASK_CWD", LSOF_FD_TASK_CWD, "");
+    add_enum_value(attrs, "CTTY", LSOF_FD_CTTY, "");
+    add_enum_value(attrs, "JAIL_DIR", LSOF_FD_JAIL_DIR, "");
+    add_enum_value(attrs, "VIRTUAL_8086", LSOF_FD_VIRTUAL_8086, "");
+    add_enum_value(attrs, "MERGE_386", LSOF_FD_MERGE_386, "");
+    add_enum_value(attrs, "MMAP_DEVICE", LSOF_FD_MMAP_DEVICE, "");
+    add_enum_value(attrs, "LIBRARY_REF", LSOF_FD_LIBRARY_REF, "");
+    add_enum_value(attrs, "MMAP_UNKNOWN", LSOF_FD_MMAP_UNKNOWN, "");
+    add_enum_value(attrs, "REGION_UNKNOWN", LSOF_FD_PREGION_UNKNOWN, "");
 
     struct ModuleState* state = get_lsof_state(module);
-    PyObject* reverse = create_enum(module, "FdType", attrs, _LSOF_FD_MAX);
+    PyObject* reverse = create_enum(module, "FdType", attrs);
     state->lsof_fd_type_enums = reverse;
 
     Py_DECREF(attrs);
@@ -263,131 +258,131 @@ static int build_enum_lsof_file_type(PyObject* module)
         return -1;
     }
 
-    add_enum_value(attrs, "NONE", LSOF_FILE_NONE);
+    add_enum_value(attrs, "NONE", LSOF_FILE_NONE, "");
 
-    add_enum_value(attrs, "FIFO", LSOF_FILE_FIFO);
-    add_enum_value(attrs, "CHAR", LSOF_FILE_CHAR);
-    add_enum_value(attrs, "DIR", LSOF_FILE_DIR);
-    add_enum_value(attrs, "BLOCK", LSOF_FILE_BLOCK);
-    add_enum_value(attrs, "REG", LSOF_FILE_REGULAR);
-    add_enum_value(attrs, "LINK", LSOF_FILE_LINK);
-    add_enum_value(attrs, "SOCKET", LSOF_FILE_SOCKET);
-    add_enum_value(attrs, "IPV4", LSOF_FILE_IPV4);
-    add_enum_value(attrs, "IPV6", LSOF_FILE_IPV6);
-    add_enum_value(attrs, "AX25", LSOF_FILE_AX25);
-    add_enum_value(attrs, "INET", LSOF_FILE_INET);
-    add_enum_value(attrs, "LINK_LEVEL_ACCESS", LSOF_FILE_LINK_LEVEL_ACCESS);
-    add_enum_value(attrs, "ROUTE", LSOF_FILE_ROUTE);
-    add_enum_value(attrs, "UNIX", LSOF_FILE_UNIX);
-    add_enum_value(attrs, "X25", LSOF_FILE_X25);
-    add_enum_value(attrs, "APPLETALK", LSOF_FILE_APPLETALK);
-    add_enum_value(attrs, "NET_DRIVER", LSOF_FILE_NET_DRIVER);
-    add_enum_value(attrs, "INTERNAL_KEY", LSOF_FILE_INTERNAL_KEY);
-    add_enum_value(attrs, "FILE_SYSTEM", LSOF_FILE_SYSTEM);
-    add_enum_value(attrs, "PPP", LSOF_FILE_PPP);
-    add_enum_value(attrs, "IPX", LSOF_FILE_IPX);
-    add_enum_value(attrs, "RAW", LSOF_FILE_RAW);
-    add_enum_value(attrs, "RAW6", LSOF_FILE_RAW6);
-    add_enum_value(attrs, "NETLINK", LSOF_FILE_NETLINK);
-    add_enum_value(attrs, "PACKET", LSOF_FILE_PACKET);
-    add_enum_value(attrs, "ICMP", LSOF_FILE_ICMP);
+    add_enum_value(attrs, "FIFO", LSOF_FILE_FIFO, "");
+    add_enum_value(attrs, "CHAR", LSOF_FILE_CHAR, "");
+    add_enum_value(attrs, "DIR", LSOF_FILE_DIR, "");
+    add_enum_value(attrs, "BLOCK", LSOF_FILE_BLOCK, "");
+    add_enum_value(attrs, "REG", LSOF_FILE_REGULAR, "");
+    add_enum_value(attrs, "LINK", LSOF_FILE_LINK, "");
+    add_enum_value(attrs, "SOCKET", LSOF_FILE_SOCKET, "");
+    add_enum_value(attrs, "IPV4", LSOF_FILE_IPV4, "");
+    add_enum_value(attrs, "IPV6", LSOF_FILE_IPV6, "");
+    add_enum_value(attrs, "AX25", LSOF_FILE_AX25, "");
+    add_enum_value(attrs, "INET", LSOF_FILE_INET, "");
+    add_enum_value(attrs, "LINK_LEVEL_ACCESS", LSOF_FILE_LINK_LEVEL_ACCESS, "");
+    add_enum_value(attrs, "ROUTE", LSOF_FILE_ROUTE, "");
+    add_enum_value(attrs, "UNIX", LSOF_FILE_UNIX, "");
+    add_enum_value(attrs, "X25", LSOF_FILE_X25, "");
+    add_enum_value(attrs, "APPLETALK", LSOF_FILE_APPLETALK, "");
+    add_enum_value(attrs, "NET_DRIVER", LSOF_FILE_NET_DRIVER, "");
+    add_enum_value(attrs, "INTERNAL_KEY", LSOF_FILE_INTERNAL_KEY, "");
+    add_enum_value(attrs, "FILE_SYSTEM", LSOF_FILE_SYSTEM, "");
+    add_enum_value(attrs, "PPP", LSOF_FILE_PPP, "");
+    add_enum_value(attrs, "IPX", LSOF_FILE_IPX, "");
+    add_enum_value(attrs, "RAW", LSOF_FILE_RAW, "");
+    add_enum_value(attrs, "RAW6", LSOF_FILE_RAW6, "");
+    add_enum_value(attrs, "NETLINK", LSOF_FILE_NETLINK, "");
+    add_enum_value(attrs, "PACKET", LSOF_FILE_PACKET, "");
+    add_enum_value(attrs, "ICMP", LSOF_FILE_ICMP, "");
 
-    add_enum_value(attrs, "PROC_AS", LSOF_FILE_PROC_AS);
-    add_enum_value(attrs, "PROC_AUXV", LSOF_FILE_PROC_AUXV);
-    add_enum_value(attrs, "PROC_CRED", LSOF_FILE_PROC_CRED);
-    add_enum_value(attrs, "PROC_CTRL", LSOF_FILE_PROC_CTRL);
-    add_enum_value(attrs, "PROC_CUR_PROC", LSOF_FILE_PROC_CUR_PROC);
-    add_enum_value(attrs, "PROC_CWD", LSOF_FILE_PROC_CWD);
-    add_enum_value(attrs, "PROC_DIR", LSOF_FILE_PROC_DIR);
-    add_enum_value(attrs, "PROC_EXEC_TYPE", LSOF_FILE_PROC_EXEC_TYPE);
-    add_enum_value(attrs, "PROC_FD", LSOF_FILE_PROC_FD);
-    add_enum_value(attrs, "PROC_FD_DIR", LSOF_FILE_PROC_FD_DIR);
-    add_enum_value(attrs, "PROC_FILE", LSOF_FILE_PROC_FILE);
-    add_enum_value(attrs, "PROC_FP_REGS", LSOF_FILE_PROC_FP_REGS);
-    add_enum_value(attrs, "PROC_PAGE_DATA", LSOF_FILE_PROC_PAGE_DATA);
-    add_enum_value(attrs, "PROC_GROUP_NOTIFIER", LSOF_FILE_PROC_GROUP_NOTIFIER);
-    add_enum_value(attrs, "PROC_LDT", LSOF_FILE_PROC_LDT);
-    add_enum_value(attrs, "PROC_LPS_INFO", LSOF_FILE_PROC_LPS_INFO);
-    add_enum_value(attrs, "PROC_LSTATUS", LSOF_FILE_PROC_LSTATUS);
-    add_enum_value(attrs, "PROC_LUSAGE", LSOF_FILE_PROC_LUSAGE);
-    add_enum_value(attrs, "PROC_LWP_iHWINDOWS", LSOF_FILE_PROC_LWP_GWINDOWS);
-    add_enum_value(attrs, "PROC_CTL", LSOF_FILE_PROC_LWP_CTL);
-    add_enum_value(attrs, "PROC_LWP_DIR", LSOF_FILE_PROC_LWP_DIR);
-    add_enum_value(attrs, "PROC_LWP_SINFO", LSOF_FILE_PROC_LWP_SINFO);
-    add_enum_value(attrs, "PROC_LWP_STATUS", LSOF_FILE_PROC_LWP_STATUS);
-    add_enum_value(attrs, "PROC_LWP_USAGE", LSOF_FILE_PROC_LWP_USAGE);
-    add_enum_value(attrs, "PROC_LWP_XREGS", LSOF_FILE_PROC_LWP_XREGS);
-    add_enum_value(attrs, "PROC_MAP", LSOF_FILE_PROC_MAP);
-    add_enum_value(attrs, "PROC_MAPS", LSOF_FILE_PROC_MAPS);
-    add_enum_value(attrs, "PROC_MEMORY", LSOF_FILE_PROC_MEMORY);
-    add_enum_value(attrs, "PROC_PROC_NOTIFIER", LSOF_FILE_PROC_PROC_NOTIFIER);
-    add_enum_value(attrs, "PROC_OBJ", LSOF_FILE_PROC_OBJ);
-    add_enum_value(attrs, "PROC_OBJ_DIR", LSOF_FILE_PROC_OBJ_DIR);
-    add_enum_value(attrs, "PROC_LWP", LSOF_FILE_PROC_OLD_LWP);
-    add_enum_value(attrs, "PROC_OLD_PID", LSOF_FILE_PROC_OLD_PID);
-    add_enum_value(attrs, "PROC_OLD_PAG", LSOF_FILE_PROC_OLD_PAGE);
-    add_enum_value(attrs, "PROC_REGS", LSOF_FILE_PROC_REGS);
-    add_enum_value(attrs, "PROC_RMAP", LSOF_FILE_PROC_RMAP);
-    add_enum_value(attrs, "PROC_ROOT", LSOF_FILE_PROC_ROOT);
-    add_enum_value(attrs, "PROC_SIGACT", LSOF_FILE_PROC_SIGACT);
-    add_enum_value(attrs, "PROC_PSINFO", LSOF_FILE_PROC_PSINFO);
-    add_enum_value(attrs, "PROC_STATUS", LSOF_FILE_PROC_STATUS);
-    add_enum_value(attrs, "PROC_USAGE", LSOF_FILE_PROC_USAGE);
-    add_enum_value(attrs, "PROC_WATCH", LSOF_FILE_PROC_WATCH);
-    add_enum_value(attrs, "PROC_XMAP", LSOF_FILE_PROC_XMAP);
+    add_enum_value(attrs, "PROC_AS", LSOF_FILE_PROC_AS, "");
+    add_enum_value(attrs, "PROC_AUXV", LSOF_FILE_PROC_AUXV, "");
+    add_enum_value(attrs, "PROC_CRED", LSOF_FILE_PROC_CRED, "");
+    add_enum_value(attrs, "PROC_CTRL", LSOF_FILE_PROC_CTRL, "");
+    add_enum_value(attrs, "PROC_CUR_PROC", LSOF_FILE_PROC_CUR_PROC, "");
+    add_enum_value(attrs, "PROC_CWD", LSOF_FILE_PROC_CWD, "");
+    add_enum_value(attrs, "PROC_DIR", LSOF_FILE_PROC_DIR, "");
+    add_enum_value(attrs, "PROC_EXEC_TYPE", LSOF_FILE_PROC_EXEC_TYPE, "");
+    add_enum_value(attrs, "PROC_FD", LSOF_FILE_PROC_FD, "");
+    add_enum_value(attrs, "PROC_FD_DIR", LSOF_FILE_PROC_FD_DIR, "");
+    add_enum_value(attrs, "PROC_FILE", LSOF_FILE_PROC_FILE, "");
+    add_enum_value(attrs, "PROC_FP_REGS", LSOF_FILE_PROC_FP_REGS, "");
+    add_enum_value(attrs, "PROC_PAGE_DATA", LSOF_FILE_PROC_PAGE_DATA, "");
+    add_enum_value(attrs, "PROC_GROUP_NOTIFIER", LSOF_FILE_PROC_GROUP_NOTIFIER, "");
+    add_enum_value(attrs, "PROC_LDT", LSOF_FILE_PROC_LDT, "");
+    add_enum_value(attrs, "PROC_LPS_INFO", LSOF_FILE_PROC_LPS_INFO, "");
+    add_enum_value(attrs, "PROC_LSTATUS", LSOF_FILE_PROC_LSTATUS, "");
+    add_enum_value(attrs, "PROC_LUSAGE", LSOF_FILE_PROC_LUSAGE, "");
+    add_enum_value(attrs, "PROC_LWP_iHWINDOWS", LSOF_FILE_PROC_LWP_GWINDOWS, "");
+    add_enum_value(attrs, "PROC_CTL", LSOF_FILE_PROC_LWP_CTL, "");
+    add_enum_value(attrs, "PROC_LWP_DIR", LSOF_FILE_PROC_LWP_DIR, "");
+    add_enum_value(attrs, "PROC_LWP_SINFO", LSOF_FILE_PROC_LWP_SINFO, "");
+    add_enum_value(attrs, "PROC_LWP_STATUS", LSOF_FILE_PROC_LWP_STATUS, "");
+    add_enum_value(attrs, "PROC_LWP_USAGE", LSOF_FILE_PROC_LWP_USAGE, "");
+    add_enum_value(attrs, "PROC_LWP_XREGS", LSOF_FILE_PROC_LWP_XREGS, "");
+    add_enum_value(attrs, "PROC_MAP", LSOF_FILE_PROC_MAP, "");
+    add_enum_value(attrs, "PROC_MAPS", LSOF_FILE_PROC_MAPS, "");
+    add_enum_value(attrs, "PROC_MEMORY", LSOF_FILE_PROC_MEMORY, "");
+    add_enum_value(attrs, "PROC_PROC_NOTIFIER", LSOF_FILE_PROC_PROC_NOTIFIER, "");
+    add_enum_value(attrs, "PROC_OBJ", LSOF_FILE_PROC_OBJ, "");
+    add_enum_value(attrs, "PROC_OBJ_DIR", LSOF_FILE_PROC_OBJ_DIR, "");
+    add_enum_value(attrs, "PROC_LWP", LSOF_FILE_PROC_OLD_LWP, "");
+    add_enum_value(attrs, "PROC_OLD_PID", LSOF_FILE_PROC_OLD_PID, "");
+    add_enum_value(attrs, "PROC_OLD_PAG", LSOF_FILE_PROC_OLD_PAGE, "");
+    add_enum_value(attrs, "PROC_REGS", LSOF_FILE_PROC_REGS, "");
+    add_enum_value(attrs, "PROC_RMAP", LSOF_FILE_PROC_RMAP, "");
+    add_enum_value(attrs, "PROC_ROOT", LSOF_FILE_PROC_ROOT, "");
+    add_enum_value(attrs, "PROC_SIGACT", LSOF_FILE_PROC_SIGACT, "");
+    add_enum_value(attrs, "PROC_PSINFO", LSOF_FILE_PROC_PSINFO, "");
+    add_enum_value(attrs, "PROC_STATUS", LSOF_FILE_PROC_STATUS, "");
+    add_enum_value(attrs, "PROC_USAGE", LSOF_FILE_PROC_USAGE, "");
+    add_enum_value(attrs, "PROC_WATCH", LSOF_FILE_PROC_WATCH, "");
+    add_enum_value(attrs, "PROC_XMAP", LSOF_FILE_PROC_XMAP, "");
 
-    add_enum_value(attrs, "ANON_INODE", LSOF_FILE_ANON_INODE);
-    add_enum_value(attrs, "DEL", LSOF_FILE_DEL);
-    add_enum_value(attrs, "DOOR", LSOF_FILE_DOOR);
-    add_enum_value(attrs, "KQUEUE", LSOF_FILE_KQUEUE);
-    add_enum_value(attrs, "FSEVENTS", LSOF_FILE_FSEVENTS);
-    add_enum_value(attrs, "EVENTFD", LSOF_FILE_EVENTFD);
-    add_enum_value(attrs, "PROCDESC", LSOF_FILE_PROCDESC);
-    add_enum_value(attrs, "MULTIPLEXED_BLOCK", LSOF_FILE_MULTIPLEXED_BLOCK);
-    add_enum_value(attrs, "MULTIPLEXED_CHAR", LSOF_FILE_MULTIPLEXED_CHAR);
-    add_enum_value(attrs, "UNKNOWN_DELETED", LSOF_FILE_UNKNOWN_DELETED);
-    add_enum_value(attrs, "UNKNOWN_MEMORY", LSOF_FILE_UNKNOWN_MEMORY);
-    add_enum_value(attrs, "UNKNOWN_FD", LSOF_FILE_UNKNOWN_FD);
-    add_enum_value(attrs, "UNKNOWN_CWD", LSOF_FILE_UNKNOWN_CWD);
-    add_enum_value(attrs, "UNKNOWN_ROOT_DIR", LSOF_FILE_UNKNOWN_ROOT_DIR);
-    add_enum_value(attrs, "UNKNOWN_PROGRAM_TEXT", LSOF_FILE_UNKNOWN_PROGRAM_TEXT);
-    add_enum_value(attrs, "UNKNOWN_STAT", LSOF_FILE_UNKNOWN_STAT);
-    add_enum_value(attrs, "UNKNOWN_RAW", LSOF_FILE_UNKNOWN_RAW);
-    add_enum_value(attrs, "UNKNOWN", LSOF_FILE_UNKNOWN);
-    add_enum_value(attrs, "PIPE", LSOF_FILE_PIPE);
-    add_enum_value(attrs, "PORT", LSOF_FILE_PORT);
-    add_enum_value(attrs, "POSIX_", LSOF_FILE_POSIX_MQ);
-    add_enum_value(attrs, "POSIX_", LSOF_FILE_POSIX_SEMA);
-    add_enum_value(attrs, "POSIX_", LSOF_FILE_POSIX_SHM);
-    add_enum_value(attrs, "SHM", LSOF_FILE_SHM);
-    add_enum_value(attrs, "PTS", LSOF_FILE_PTS);
-    add_enum_value(attrs, "SHARED_MEM_TRANSPORT", LSOF_FILE_SHARED_MEM_TRANSPORT);
-    add_enum_value(attrs, "FILE_STREAM", LSOF_FILE_STREAM);
-    add_enum_value(attrs, "STREAM_SOCKET", LSOF_FILE_STREAM_SOCKET);
-    add_enum_value(attrs, "SCO_UNKNOWN", LSOF_FILE_SCO_UNKNOWN);
-    add_enum_value(attrs, "SCO_SEMA", LSOF_FILE_SCO_SEMA);
-    add_enum_value(attrs, "SCO_SHARED", LSOF_FILE_SCO_SHARED);
-    add_enum_value(attrs, "NPOLICY", LSOF_FILE_NPOLICY);
-    add_enum_value(attrs, "UNSUPPORTED", LSOF_FILE_UNSUPPORTED);
+    add_enum_value(attrs, "ANON_INODE", LSOF_FILE_ANON_INODE, "");
+    add_enum_value(attrs, "DEL", LSOF_FILE_DEL, "");
+    add_enum_value(attrs, "DOOR", LSOF_FILE_DOOR, "");
+    add_enum_value(attrs, "KQUEUE", LSOF_FILE_KQUEUE, "");
+    add_enum_value(attrs, "FSEVENTS", LSOF_FILE_FSEVENTS, "");
+    add_enum_value(attrs, "EVENTFD", LSOF_FILE_EVENTFD, "");
+    add_enum_value(attrs, "PROCDESC", LSOF_FILE_PROCDESC, "");
+    add_enum_value(attrs, "MULTIPLEXED_BLOCK", LSOF_FILE_MULTIPLEXED_BLOCK, "");
+    add_enum_value(attrs, "MULTIPLEXED_CHAR", LSOF_FILE_MULTIPLEXED_CHAR, "");
+    add_enum_value(attrs, "UNKNOWN_DELETED", LSOF_FILE_UNKNOWN_DELETED, "");
+    add_enum_value(attrs, "UNKNOWN_MEMORY", LSOF_FILE_UNKNOWN_MEMORY, "");
+    add_enum_value(attrs, "UNKNOWN_FD", LSOF_FILE_UNKNOWN_FD, "");
+    add_enum_value(attrs, "UNKNOWN_CWD", LSOF_FILE_UNKNOWN_CWD, "");
+    add_enum_value(attrs, "UNKNOWN_ROOT_DIR", LSOF_FILE_UNKNOWN_ROOT_DIR, "");
+    add_enum_value(attrs, "UNKNOWN_PROGRAM_TEXT", LSOF_FILE_UNKNOWN_PROGRAM_TEXT, "");
+    add_enum_value(attrs, "UNKNOWN_STAT", LSOF_FILE_UNKNOWN_STAT, "");
+    add_enum_value(attrs, "UNKNOWN_RAW", LSOF_FILE_UNKNOWN_RAW, "");
+    add_enum_value(attrs, "UNKNOWN", LSOF_FILE_UNKNOWN, "");
+    add_enum_value(attrs, "PIPE", LSOF_FILE_PIPE, "");
+    add_enum_value(attrs, "PORT", LSOF_FILE_PORT, "");
+    add_enum_value(attrs, "POSIX_", LSOF_FILE_POSIX_MQ, "");
+    add_enum_value(attrs, "POSIX_", LSOF_FILE_POSIX_SEMA, "");
+    add_enum_value(attrs, "POSIX_", LSOF_FILE_POSIX_SHM, "");
+    add_enum_value(attrs, "SHM", LSOF_FILE_SHM, "");
+    add_enum_value(attrs, "PTS", LSOF_FILE_PTS, "");
+    add_enum_value(attrs, "SHARED_MEM_TRANSPORT", LSOF_FILE_SHARED_MEM_TRANSPORT, "");
+    add_enum_value(attrs, "FILE_STREAM", LSOF_FILE_STREAM, "");
+    add_enum_value(attrs, "STREAM_SOCKET", LSOF_FILE_STREAM_SOCKET, "");
+    add_enum_value(attrs, "SCO_UNKNOWN", LSOF_FILE_SCO_UNKNOWN, "");
+    add_enum_value(attrs, "SCO_SEMA", LSOF_FILE_SCO_SEMA, "");
+    add_enum_value(attrs, "SCO_SHARED", LSOF_FILE_SCO_SHARED, "");
+    add_enum_value(attrs, "NPOLICY", LSOF_FILE_NPOLICY, "");
+    add_enum_value(attrs, "UNSUPPORTED", LSOF_FILE_UNSUPPORTED, "");
 
-    add_enum_value(attrs, "VNODE_VNON", LSOF_FILE_VNODE_VNON);
-    add_enum_value(attrs, "VNODE_VREG", LSOF_FILE_VNODE_VREG);
-    add_enum_value(attrs, "VNODE_VDIR", LSOF_FILE_VNODE_VDIR);
-    add_enum_value(attrs, "VNODE_VBLK", LSOF_FILE_VNODE_VBLK);
-    add_enum_value(attrs, "VNODE_VCHR", LSOF_FILE_VNODE_VCHR);
-    add_enum_value(attrs, "VNODE_VLNK", LSOF_FILE_VNODE_VLNK);
-    add_enum_value(attrs, "VNODE_VSOCK", LSOF_FILE_VNODE_VSOCK);
-    add_enum_value(attrs, "VNODE_VBAD", LSOF_FILE_VNODE_VBAD);
-    add_enum_value(attrs, "VNODE_VMPC", LSOF_FILE_VNODE_VMPC);
+    add_enum_value(attrs, "VNODE_VNON", LSOF_FILE_VNODE_VNON, "");
+    add_enum_value(attrs, "VNODE_VREG", LSOF_FILE_VNODE_VREG, "");
+    add_enum_value(attrs, "VNODE_VDIR", LSOF_FILE_VNODE_VDIR, "");
+    add_enum_value(attrs, "VNODE_VBLK", LSOF_FILE_VNODE_VBLK, "");
+    add_enum_value(attrs, "VNODE_VCHR", LSOF_FILE_VNODE_VCHR, "");
+    add_enum_value(attrs, "VNODE_VLNK", LSOF_FILE_VNODE_VLNK, "");
+    add_enum_value(attrs, "VNODE_VSOCK", LSOF_FILE_VNODE_VSOCK, "");
+    add_enum_value(attrs, "VNODE_VBAD", LSOF_FILE_VNODE_VBAD, "");
+    add_enum_value(attrs, "VNODE_VMPC", LSOF_FILE_VNODE_VMPC, "");
 
-    add_enum_value(attrs, "VNODE_VINFO", LSOF_FILE_VNODE_VFIFO);
-    add_enum_value(attrs, "VNODE_VUNNAMED", LSOF_FILE_VNODE_VUNNAMED);
-    add_enum_value(attrs, "VNODE_VDOOR", LSOF_FILE_VNODE_VDOOR);
-    add_enum_value(attrs, "VNODE_VPORT", LSOF_FILE_VNODE_VPORT);
+    add_enum_value(attrs, "VNODE_VINFO", LSOF_FILE_VNODE_VFIFO, "");
+    add_enum_value(attrs, "VNODE_VUNNAMED", LSOF_FILE_VNODE_VUNNAMED, "");
+    add_enum_value(attrs, "VNODE_VDOOR", LSOF_FILE_VNODE_VDOOR, "");
+    add_enum_value(attrs, "VNODE_VPORT", LSOF_FILE_VNODE_VPORT, "");
 
     struct ModuleState* state = get_lsof_state(module);
 
-    PyObject* reverse = create_enum(module, "FileType", attrs, _LSOF_FILE_MAX);
+    PyObject* reverse = create_enum(module, "FileType", attrs);
     state->lsof_file_type_enums = reverse;
 
     Py_DECREF(attrs);
@@ -402,24 +397,24 @@ static int build_enum_lsof_selection(PyObject* module)
         return -1;
     }
 
-    add_enum_value(attrs, "COMMAND", LSOF_SELECTION_COMMAND);
-    add_enum_value(attrs, "COMMAND_REGEX", LSOF_SELECTION_COMMAND_REGEX);
-    add_enum_value(attrs, "PATH", LSOF_SELECTION_PATH);
-    add_enum_value(attrs, "FILE_SYSTEM", LSOF_SELECTION_FILE_SYSTEM);
-    add_enum_value(attrs, "NETWORK_ADDRESS", LSOF_SELECTION_NETWORK_ADDRESS);
-    add_enum_value(attrs, "INTERNET", LSOF_SELECTION_INTERNET);
-    add_enum_value(attrs, "PROTOCOL_STATE", LSOF_SELECTION_PROTOCOL_STATE);
-    add_enum_value(attrs, "NFS", LSOF_SELECTION_NFS);
-    add_enum_value(attrs, "PID", LSOF_SELECTION_PID);
-    add_enum_value(attrs, "PGID", LSOF_SELECTION_PGID);
-    add_enum_value(attrs, "UID", LSOF_SELECTION_UID);
-    add_enum_value(attrs, "TASK", LSOF_SELECTION_TASK);
-    add_enum_value(attrs, "SOLARISZONE", LSOF_SELECTION_SOLARIS_ZONE);
-    add_enum_value(attrs, "SELINUX_CONTEXT", LSOF_SELECTION_SELINUX_CONTEXT);
+    add_enum_value(attrs, "COMMAND", LSOF_SELECTION_COMMAND, "");
+    add_enum_value(attrs, "COMMAND_REGEX", LSOF_SELECTION_COMMAND_REGEX, "");
+    add_enum_value(attrs, "PATH", LSOF_SELECTION_PATH, "");
+    add_enum_value(attrs, "FILE_SYSTEM", LSOF_SELECTION_FILE_SYSTEM, "");
+    add_enum_value(attrs, "NETWORK_ADDRESS", LSOF_SELECTION_NETWORK_ADDRESS, "");
+    add_enum_value(attrs, "INTERNET", LSOF_SELECTION_INTERNET, "");
+    add_enum_value(attrs, "PROTOCOL_STATE", LSOF_SELECTION_PROTOCOL_STATE, "");
+    add_enum_value(attrs, "NFS", LSOF_SELECTION_NFS, "");
+    add_enum_value(attrs, "PID", LSOF_SELECTION_PID, "");
+    add_enum_value(attrs, "PGID", LSOF_SELECTION_PGID, "");
+    add_enum_value(attrs, "UID", LSOF_SELECTION_UID, "");
+    add_enum_value(attrs, "TASK", LSOF_SELECTION_TASK, "");
+    add_enum_value(attrs, "SOLARISZONE", LSOF_SELECTION_SOLARIS_ZONE, "");
+    add_enum_value(attrs, "SELINUX_CONTEXT", LSOF_SELECTION_SELINUX_CONTEXT, "");
 
     struct ModuleState* state = get_lsof_state(module);
 
-    PyObject* reverse = create_enum(module, "Selection", attrs, _LSOF_SELECTION_MAX);
+    PyObject* reverse = create_enum(module, "Selection", attrs);
     state->lsof_selection_type_enums = reverse;
 
     Py_DECREF(attrs);
@@ -434,14 +429,14 @@ static int build_enum_lsof_file_access_mode(PyObject* module)
         return 0;
     }
 
-    add_enum_value(attrs, "NONE", LSOF_FILE_ACCESS_NONE);
-    add_enum_value(attrs, "READ", LSOF_FILE_ACCESS_READ);
-    add_enum_value(attrs, "WRITE", LSOF_FILE_ACCESS_WRITE);
-    add_enum_value(attrs, "READ_WRITE", LSOF_FILE_ACCESS_READ_WRITE);
+    add_enum_value(attrs, "NONE", LSOF_FILE_ACCESS_NONE, "");
+    add_enum_value(attrs, "READ", LSOF_FILE_ACCESS_READ, "");
+    add_enum_value(attrs, "WRITE", LSOF_FILE_ACCESS_WRITE, "");
+    add_enum_value(attrs, "READ_WRITE", LSOF_FILE_ACCESS_READ_WRITE, "");
 
     struct ModuleState* state = get_lsof_state(module);
 
-    PyObject* reverse = create_enum(module, "FileAccessMode", attrs, _LSOF_FILE_MAX);
+    PyObject* reverse = create_enum(module, "FileAccessMode", attrs);
     state->lsof_file_access_mode_enums = reverse;
 
     Py_DECREF(attrs);
