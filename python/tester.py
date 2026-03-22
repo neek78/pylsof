@@ -8,7 +8,7 @@
 import time
 import os
 #import json
-#import pprint 
+import pprint 
 import sys
 
 import lsof
@@ -17,7 +17,7 @@ import code
 import IPython
 f=open("compile_commands.json", mode="r")
 
-pid = 16761
+pid = 9960
 
 print("module is ", lsof.__file__)
 #res = lsof.list_one_process()
@@ -36,7 +36,7 @@ c = lsof.context()
 print("... created")
 
 def doit():
-    c.select_pid(pid)
+    c.select(pid=pid)
     print("gather...")
     r = c.gather()
 
@@ -46,8 +46,8 @@ def doit():
     #    print(i)
     #   print()
 
-#doit()
-IPython.embed()
+doit()
+#IPython.embed()
 #code.interact(local=locals())
 #del sys.modules['lsof']
 print("done2")
