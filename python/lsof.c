@@ -124,6 +124,28 @@ static int add_enum_value(PyObject* attrs, const char* name, int value) {
     return ret;
 }
 
+static PyObject* make_reverse_enum(PyObject* this_enum_type, PyObject* values, int max_enum_value)
+{
+    PyObject* key = NULL;
+    PyObject* value = NULL;
+    Py_ssize_t pos = 0;
+
+    PyObject* ret = PyList_New(max_enum_value + 1);
+    if (ret == NULL) {
+        PyErr_Format(PyExc_MemoryError, "failed to alloc enum reverse list"); 
+        return NULL;
+    }
+
+    while (PyDict_Next(values, &pos, &key, &value)) {
+        long idx = PyLong_AsLong(value);
+        PyObject* e = PyObject_GetAttr(this_enum_type, key);
+        // FIXME: check item's not already set
+        // FIXME: check error return
+        PyList_SetItem(ret, idx, e);
+    }
+    return ret;
+}
+
 static PyObject* create_enum(PyObject* module, const char* enum_name, 
         PyObject* values, int max_enum_value)
 {
@@ -154,33 +176,10 @@ static PyObject* create_enum(PyObject* module, const char* enum_name,
         goto out;
     }
 
-    ret = PyList_New(max_enum_value + 1);
-    if (ret == NULL) {
-        PyErr_Format(PyExc_MemoryError, "failed to alloc enum reverse list for %s", enum_name); 
-        goto out;
-    }
-
-    PyObject* key = NULL;
-    PyObject* value = NULL;
-    Py_ssize_t pos = 0;
-    
     // now we've created the "forward enum", create a reverse one 
     // i.e. mapping into to enum value
-    while (PyDict_Next(values, &pos, &key, &value)) {
-        long idx = PyLong_AsLong(value);
-        PyObject* e = PyObject_GetAttr(this_enum_type, key);
-
-        //printf("reverse %ld %p %p dst %p\n", idx, e, reverse, reverse+idx);
-        
-        // python guarantees state objects are nulled out (which is what we're writing 
-        // into so we can check we're not overwriting anything here. 
-        //assert(reverse[idx] == NULL);
-        //Py_INCREF(e);
-        ////reverse[idx] = e;
-        // FIXME: check item's not already set
-        PyList_SetItem(ret, idx, e);
-    }
-
+    ret = make_reverse_enum(this_enum_type, values, max_enum_value);
+    
 out:
     Py_XDECREF(name);
     Py_XDECREF(args);
@@ -644,7 +643,7 @@ static PyObject* build_selection(struct ModuleState* state, const struct lsof_se
         case LSOF_SELECTION_TASK:
         case LSOF_SELECTION_SOLARIS_ZONE:
         case LSOF_SELECTION_SELINUX_CONTEXT:
-            // These types don't appear to be implemented yet
+            // These types don't appear to be implemented in liblsof yet
             break;
     };
     return ret;
@@ -935,7 +934,6 @@ PyType_Spec context_type_spec = {
 
 static int lsof_exec(PyObject *module) {
     printf("lsof_exec mod=%p\n", module);
-
     if(!build_enums(module)) {
         return -1;
     }
